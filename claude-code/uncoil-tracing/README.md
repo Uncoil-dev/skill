@@ -1,0 +1,50 @@
+# Uncoil tracing for Claude Code
+
+Sends each finished Claude Code turn to your Uncoil project as one run: every model call with its tokens, every tool call with its input, output and errors, and the final answer. Turns from one session group into one conversation, and runs carry a `claude-code` tag.
+
+It has no dependencies and never blocks Claude Code. If Uncoil cannot be reached, the turn is sent after the next one.
+
+## Install
+
+```
+/plugin marketplace add Uncoil-dev/skill
+/plugin install uncoil-tracing@uncoil
+```
+
+Set your project key where Claude Code runs, then restart it:
+
+```bash
+export UNCOIL_API_KEY=uncoil_sk_live_...
+```
+
+Or put it in the `env` block of `~/.claude/settings.json`. Nothing is sent without a key.
+
+## Settings
+
+Settings come from `~/.claude/uncoil.json`, then `<project>/.claude/uncoil.json`, then environment variables. Later sources win.
+
+| Environment variable | File key | Default | What it does |
+| --- | --- | --- | --- |
+| `UNCOIL_API_KEY` | `api_key` | none | Project key. Required. |
+| `UNCOIL_REGION` | `region` | from the key, else `eu` | `eu` or `us`. |
+| `UNCOIL_HOST` | `host` | region host | Send to another Uncoil host. |
+| `UNCOIL_CLAUDE_CODE_ENABLED` | `enabled` | `true` | Set to `false` to stop sending, for example in one project. |
+| `UNCOIL_CLAUDE_CODE_TAGS` | `tags` | none | Extra tags, comma separated. |
+| `UNCOIL_ENVIRONMENT` | `environment` | none | Environment label on every run. |
+| `UNCOIL_USER_ID` | `user_id` | none | End user id on every run, to split cost by person. |
+| `UNCOIL_CLAUDE_CODE_MAX_CHARS` | `max_chars` | `20000` | Longest prompt, answer or tool output sent; longer text is cut. |
+| `UNCOIL_CLAUDE_CODE_DEBUG` | `debug` | `false` | Log what the hook does to stderr. |
+
+## What gets sent
+
+Prompts, answers, tool input and tool output are sent. Uncoil removes obvious secrets and masks emails, phone numbers and card numbers on arrival, but do not trace sessions you do not want stored. Input tokens include cached tokens; the cache split is kept on each model call. Subagent work inside a turn is not sent as separate steps yet.
+
+## How it works
+
+A `Stop` hook reads the session transcript after each answer and sends the turns it has not sent before. It remembers sent turns in `~/.claude/uncoil-state`.
+
+## Test
+
+```bash
+npm test
+```

@@ -16,3 +16,5 @@ jobs:
         working-directory: codex/uncoil
       - run: npm test
         working-directory: opencode
+      - run: npm test
+        working-directory: claude-code/uncoil-tracing

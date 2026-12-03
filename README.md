@@ -5,6 +5,7 @@ Skills and plugins for [Uncoil](https://www.uncoil.dev), the observability platf
 | Tool | What you get | Folder |
 | --- | --- | --- |
 | Claude Code and Cursor | Skills that add tracing, debug traces and migrate from other tools | [`skills/`](skills) |
+| Claude Code | A plugin that sends every Claude Code turn to Uncoil as a trace | [`claude-code/uncoil-tracing`](claude-code/uncoil-tracing) |
 | Codex | A plugin that sends every Codex turn to Uncoil as a trace | [`codex/uncoil`](codex/uncoil) |
 | OpenCode | A plugin that sends every OpenCode reply to Uncoil as a trace | [`opencode`](opencode) |
 
@@ -54,6 +55,17 @@ npx skills add Uncoil-dev/skill
 
 Or clone the repository and copy a folder from `skills/` into `~/.claude/skills/`.
 
+## Claude Code tracing plugin
+
+Sends each finished Claude Code turn (model calls, tool calls and their errors, token use, answer) to your Uncoil project, so you can see what Claude Code did and what it cost.
+
+```
+/plugin marketplace add Uncoil-dev/skill
+/plugin install uncoil-tracing@uncoil
+```
+
+Set your project key where Claude Code runs, for example `export UNCOIL_API_KEY=uncoil_sk_live_...`, and restart Claude Code. Full settings are in [`claude-code/uncoil-tracing/README.md`](claude-code/uncoil-tracing/README.md).
+
 ## Codex plugin
 
 Sends each finished Codex turn (model call, tool calls, token use, answer) to your Uncoil project.
@@ -101,7 +113,7 @@ Skills never ask you to paste an API key into chat. Sign in with `npx @uncoil.de
 
 ## Contribute
 
-Edit the files in `skills/`, then run `node scripts/validate.mjs`. Plugin tests: `cd codex/uncoil && npm test` and `cd opencode && npm test`. The same checks run in CI.
+Edit the files in `skills/`, then run `node scripts/validate.mjs`. Plugin tests: `cd codex/uncoil && npm test`, `cd opencode && npm test` and `cd claude-code/uncoil-tracing && npm test`. The same checks run in CI.
 
 ## License
 

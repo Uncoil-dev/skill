@@ -1,11 +1,19 @@
 {
   "name": "uncoil",
-  "owner": { "name": "Uncoil", "url": "https://www.uncoil.dev" },
+  "owner": {
+    "name": "Uncoil",
+    "url": "https://www.uncoil.dev"
+  },
   "plugins": [
     {
       "name": "uncoil",
       "source": "./",
       "description": "Add Uncoil tracing to AI agents, debug traces, record feedback and scores, and migrate from another tracing tool."
+    },
+    {
+      "name": "uncoil-tracing",
+      "source": "./claude-code/uncoil-tracing",
+      "description": "Send every Claude Code turn to Uncoil as a trace: model calls, tool calls, errors, token use and the answer."
     }
   ]
 }
