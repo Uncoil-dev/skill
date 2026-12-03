@@ -45,6 +45,15 @@ const codexMarket = json(".agents/plugins/marketplace.json");
 if (!(codexMarket.plugins ?? []).some((entry) => entry.name === codex.name)) fail("codex marketplace.json: plugin is not listed");
 if (!existsSync(join(root, "codex/uncoil", codex.hooks ?? "missing"))) fail("codex plugin: hooks file not found");
 
+const tracing = json("claude-code/uncoil-tracing/.claude-plugin/plugin.json");
+for (const key of ["name", "version", "description"]) {
+  if (!tracing[key]) fail(`claude-code tracing plugin.json: missing "${key}"`);
+}
+const tracingListed = (market.plugins ?? []).find((entry) => entry.name === tracing.name);
+if (tracingListed?.source !== "./claude-code/uncoil-tracing") fail("marketplace.json: tracing plugin is not listed with its folder");
+const tracingHooks = json("claude-code/uncoil-tracing/hooks/hooks.json");
+if (!tracingHooks.hooks?.Stop?.[0]?.hooks?.[0]?.command?.includes("${CLAUDE_PLUGIN_ROOT}/src/hook.mjs")) fail("claude-code tracing: Stop hook must run src/hook.mjs");
+
 const skillsDir = join(root, "skills");
 for (const name of readdirSync(skillsDir)) {
   const file = join(skillsDir, name, "SKILL.md");
