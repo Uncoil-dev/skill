@@ -3,6 +3,13 @@
     "uncoil-docs": {
       "type": "http",
       "url": "https://www.uncoil.dev/api/docs/mcp"
+    },
+    "uncoil-traces": {
+      "type": "http",
+      "url": "https://www.uncoil.dev/api/mcp",
+      "headers": {
+        "Authorization": "Bearer ${UNCOIL_API_KEY:-}"
+      }
     }
   }
 }

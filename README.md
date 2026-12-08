@@ -21,6 +21,7 @@ Skills teach Claude Code (and other agents that read the Agent Skills format) ho
 | [`instrument-with-uncoil`](skills/instrument-with-uncoil/SKILL.md) | Adds tracing to an agent project, signs in from the terminal and verifies that a first trace arrives. |
 | [`debug-uncoil-traces`](skills/debug-uncoil-traces/SKILL.md) | Finds out why runs are missing, steps are flat, cost is zero or calls appear twice. |
 | [`migrate-to-uncoil`](skills/migrate-to-uncoil/SKILL.md) | Moves tracing from LangSmith, Helicone, an OpenTelemetry setup or another tool to Uncoil. |
+| [`debug-failed-run`](skills/debug-failed-run/SKILL.md) | Looks up a failed run through the Uncoil trace server, reads the first bad step and proposes a fix. |
 | [`find-agent-failures`](skills/find-agent-failures/SKILL.md) | Finds where the agent fails, groups failures by cause and turns the biggest groups into fixes and test cases. |
 | [`cut-ai-costs-with-uncoil`](skills/cut-ai-costs-with-uncoil/SKILL.md) | Finds where the agent spends money and shows the expected savings in a table. |
 | [`write-prompts-with-uncoil`](skills/write-prompts-with-uncoil/SKILL.md) | Improves a prompt from real traces, tests it and ships it as a versioned prompt. |
@@ -30,7 +31,7 @@ Skills teach Claude Code (and other agents that read the Agent Skills format) ho
 | [`tune-ai-judge`](skills/tune-ai-judge/SKILL.md) | Builds an AI judge and tunes it against answers a person has labeled. |
 | [`add-quality-checks-to-ci`](skills/add-quality-checks-to-ci/SKILL.md) | Runs quality checks on every pull request and fails the build when quality drops. |
 
-The plugin also registers the read-only Uncoil docs server (`https://www.uncoil.dev/api/docs/mcp`), so Claude can search and read the documentation.
+The plugin also registers the read-only Uncoil docs server (`https://www.uncoil.dev/api/docs/mcp`), so Claude can search and read the documentation. It also registers the read-only trace server (`https://www.uncoil.dev/api/mcp`), which reads the project key from the `UNCOIL_API_KEY` environment variable and lets Claude list and read failed runs.
 
 ## Install
 
