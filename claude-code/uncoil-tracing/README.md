@@ -1,6 +1,6 @@
 # Uncoil tracing for Claude Code
 
-Sends each finished Claude Code turn to your Uncoil project as one run: every model call with its tokens, every tool call with its input, output and errors, and the final answer. Turns from one session group into one conversation, and runs carry a `claude-code` tag.
+Sends each finished Claude Code turn to your Uncoil project as one run: every model call with its model, tokens and timing, and every tool call with its name, timing and whether it failed. Prompts, answers and tool text stay on your machine unless you turn on full content. Turns from one session group into one conversation, and runs carry a `claude-code` tag.
 
 It has no dependencies and never blocks Claude Code. If Uncoil cannot be reached, the turn is sent after the next one.
 
@@ -33,12 +33,17 @@ Settings come from `~/.claude/uncoil.json`, then `<project>/.claude/uncoil.json`
 | `UNCOIL_ENVIRONMENT` | `environment` | none | Environment label on every run. |
 | `UNCOIL_USER_ID` | `user_id` | none | End user id on every run, to split cost by person. |
 | `UNCOIL_REPO` | `repo` | name of the folder that holds `.git` | Sent as a `repo:<name>` tag so the Costs page can split spend by repo. Only the folder name is sent. Set to an empty value to leave it off. |
+| `UNCOIL_CLAUDE_CODE_CONTENT` | `content` | `redacted` | Set to `full` to also send prompts, answers, tool input and tool output. |
 | `UNCOIL_CLAUDE_CODE_MAX_CHARS` | `max_chars` | `20000` | Longest prompt, answer or tool output sent; longer text is cut. |
 | `UNCOIL_CLAUDE_CODE_DEBUG` | `debug` | `false` | Log what the hook does to stderr. |
 
 ## What gets sent
 
-Prompts, answers, tool input and tool output are sent. Uncoil removes obvious secrets and masks emails, phone numbers and card numbers on arrival, but do not trace sessions you do not want stored. Input tokens include cached tokens; the cache split is kept on each model call. Subagent work inside a turn is not sent as separate steps yet.
+By default only the shape of each turn is sent: model, tokens, cache split, timing, tool names, which tools failed, the session id, tags and the repo folder name. Prompts, answers, tool input, tool output and error text are replaced with `[hidden: N characters]`.
+
+With `content` set to `full`, that text is sent too, cut to `max_chars`. Before it leaves your machine, API keys, tokens, `PASSWORD=`/`SECRET=`-style values, passwords in connection strings and private keys are replaced with `[secret]`. Uncoil also masks emails, phone numbers and card numbers on arrival. This catches common patterns, not every secret, so leave full content off for work you do not want stored.
+
+Input tokens include cached tokens; the cache split is kept on each model call. Subagent work inside a turn is not sent as separate steps yet.
 
 ## How it works
 

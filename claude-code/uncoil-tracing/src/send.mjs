@@ -8,6 +8,32 @@ export function clip(value, max) {
   return text.length > max ? `${text.slice(0, max)}\n[cut: ${text.length - max} more characters]` : text;
 }
 
+// Secrets that commonly show up in prompts, tool input and command output.
+const SECRETS = [
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,
+  /\b(?:uncoil_sk_live|sk-ant|sk-proj|sk|ghp|gho|ghu|ghs|github_pat|glpat|xox[abprs]|AKIA|ASIA)[-_A-Za-z0-9]{12,}/g,
+  /\b(Bearer|Basic)\s+[-._~+/A-Za-z0-9]{12,}=*/gi,
+  /\b([A-Z0-9_]*(?:SECRET|TOKEN|PASSWORD|PASSWD|API_KEY|APIKEY|PRIVATE_KEY)[A-Z0-9_]*)(\s*[=:]\s*)(?!\d+\b)("[^"\n]*"|'[^'\n]*'|[^\s"']+)/gi,
+  /\b([a-z][a-z0-9+.-]*:\/\/[^\s:/@]+:)[^\s@/]+@/gi,
+];
+
+/** Replaces keys, tokens, passwords and private keys with [secret]. */
+export function scrub(text) {
+  return SECRETS.reduce(
+    (out, pattern, index) =>
+      out.replace(pattern, (match, a, b) => (index === 2 ? `${a} [secret]` : index === 3 ? `${a}${b}[secret]` : index === 4 ? `${a}[secret]@` : "[secret]")),
+    text,
+  );
+}
+
+/** Text as it is sent: only its length unless full content is turned on, and then cleaned of secrets and cut to size. */
+export function shown(value, config, max = config.maxChars) {
+  if (value === undefined || value === null || value === "") return undefined;
+  const text = typeof value === "string" ? value : JSON.stringify(value);
+  if (config.content !== "full") return `[hidden: ${text.length} characters]`;
+  return clip(scrub(text), max);
+}
+
 const sleep = (time) => new Promise((resolve) => setTimeout(resolve, time));
 
 /** Posts one span. Retries rate limits and server errors; returns true when Uncoil accepted it. */
@@ -34,8 +60,8 @@ export async function postSpan(config, span, { fetchImpl = fetch, retries = 2 } 
 export function turnSpans(session, turn, config) {
   const runId = id(session.sessionId, turn.id);
   const common = { runId, sessionId: session.sessionId, environment: config.environment, endUserId: config.endUserId, tags: ["claude-code", ...(config.repo ? [`repo:${config.repo}`] : []), ...config.tags], traceName: "Claude Code turn" };
-  const prompt = clip(turn.prompt, config.maxChars) ?? "";
-  const answer = clip(turn.answer, config.maxChars) ?? "";
+  const prompt = shown(turn.prompt, config) ?? "";
+  const answer = shown(turn.answer, config) ?? "";
   const iso = (time) => new Date(time ?? turn.startedAt ?? Date.now()).toISOString();
   const spans = [];
   turn.calls.forEach((call, index) => {
@@ -47,7 +73,7 @@ export function turnSpans(session, turn, config) {
       latencyMs: Math.max(0, (call.endedAt ?? 0) - (call.startedAt ?? 0)),
       modelId: call.model,
       input: index === 0 ? prompt : `(step ${index + 1} of the turn)`,
-      output: clip(call.text, config.maxChars) || (call.toolIds.length ? `(called ${call.toolIds.length} tool${call.toolIds.length === 1 ? "" : "s"})` : "(no text answer)"),
+      output: shown(call.text, config) || (call.toolIds.length ? `(called ${call.toolIds.length} tool${call.toolIds.length === 1 ? "" : "s"})` : "(no text answer)"),
       inputTokens: call.inputTokens,
       outputTokens: call.outputTokens,
       metadata: { source: "claude-code", cacheReadTokens: call.cacheReadTokens, cacheWriteTokens: call.cacheWriteTokens, stopReason: call.stopReason },
@@ -62,9 +88,9 @@ export function turnSpans(session, turn, config) {
       toolName: tool.name,
       createdAt: iso(tool.startedAt),
       latencyMs: Math.max(0, (tool.endedAt ?? 0) - (tool.startedAt ?? 0)),
-      input: clip(tool.input, config.maxChars) ?? "",
-      output: clip(tool.output, config.maxChars) ?? (tool.error ? "" : "(no output)"),
-      ...(tool.error ? { errorType: "tool_error", errorMessage: clip(tool.output, 500) || "tool returned an error" } : {}),
+      input: shown(tool.input, config) ?? "",
+      output: shown(tool.output, config) ?? (tool.error ? "" : "(no output)"),
+      ...(tool.error ? { errorType: "tool_error", errorMessage: (config.content === "full" && shown(tool.output, config, 500)) || "tool returned an error" } : {}),
     });
   }
   spans.push({

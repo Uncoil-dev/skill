@@ -5,11 +5,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../src/config.mjs";
 import { parseTranscript } from "../src/parse.mjs";
-import { turnSpans } from "../src/send.mjs";
+import { scrub, turnSpans } from "../src/send.mjs";
 import { run } from "../src/hook.mjs";
 
 const fixture = join(import.meta.dirname, "fixtures", "basic.jsonl");
-const base = { apiKey: "uncoil_sk_live_x", host: "https://eu.cloud.uncoil.dev", enabled: true, tags: [], maxChars: 100, debug: false };
+const base = { apiKey: "uncoil_sk_live_x", host: "https://eu.cloud.uncoil.dev", enabled: true, tags: [], content: "full", maxChars: 100, debug: false };
 
 test("parses turns, tool calls and token use without double counting", () => {
   const { sessionId, turns } = parseTranscript(readFileSync(fixture, "utf8"));
@@ -85,4 +85,24 @@ test("tags spans with the repo folder so spend can be split by repo", () => {
   const tagged = turnSpans(session, session.turns[0], { ...base, repo: "billing" });
   assert.ok(tagged.every((span) => span.tags.includes("repo:billing")));
   assert.ok(turnSpans(session, session.turns[0], base).every((span) => !span.tags.some((tag) => tag.startsWith("repo:"))));
+});
+
+test("sends no prompt, answer or tool text unless full content is turned on", () => {
+  const home = mkdtempSync(join(tmpdir(), "home-"));
+  const cwd = mkdtempSync(join(tmpdir(), "proj-"));
+  assert.equal(loadConfig({ env: {}, cwd, home }).content, "redacted");
+  assert.equal(loadConfig({ env: { UNCOIL_CODEX_CONTENT: "full" }, cwd, home }).content, "full");
+  const session = parseTranscript(readFileSync(fixture, "utf8"));
+  const spans = turnSpans(session, session.turns[0], { ...base, content: "redacted" });
+  const sent = JSON.stringify(spans);
+  for (const text of ["List the files", "ls: boom", '\\"ls\\"']) assert.ok(!sent.includes(text), text);
+  assert.equal(spans[0].input, "[hidden: 14 characters]");
+  assert.equal(spans[1].toolName, "exec_command");
+  assert.equal(spans[1].errorMessage, "exit code 2");
+  assert.deepEqual([spans[0].modelId, spans[0].inputTokens], ["gpt-5.4", 100]);
+});
+
+test("full content still replaces keys, tokens and passwords with [secret]", () => {
+  const out = scrub("OPENAI_API_KEY=sk-proj-abcdefghijklmnop1234 and Bearer eyJhbGciOiJIUzI1NiJ9.abc for 12 tokens");
+  assert.equal(out, "OPENAI_API_KEY=[secret] and Bearer [secret] for 12 tokens");
 });
