@@ -1,6 +1,6 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 export const DEFAULT_HOSTS = {
   eu: "https://eu.cloud.uncoil.dev",
@@ -12,6 +12,14 @@ function readJson(path) {
     return JSON.parse(readFileSync(path, "utf8"));
   } catch {
     return {};
+  }
+}
+
+/** Name of the folder that holds .git above cwd, or of cwd itself outside a repository. Only the name is sent, never the path. */
+export function repoName(cwd) {
+  for (let dir = cwd; ; dir = dirname(dir)) {
+    if (existsSync(join(dir, ".git"))) return basename(dir);
+    if (dirname(dir) === dir) return basename(cwd);
   }
 }
 
@@ -36,6 +44,7 @@ export function loadConfig({ env = process.env, cwd = process.cwd(), home = home
     enabled: enabledSetting === undefined ? true : String(enabledSetting) !== "false",
     environment: env.UNCOIL_ENVIRONMENT || file.environment || undefined,
     endUserId: env.UNCOIL_USER_ID || file.user_id || undefined,
+    repo: String(env.UNCOIL_REPO ?? file.repo ?? repoName(cwd)).trim(),
     tags: Array.isArray(tags) ? tags.map((t) => String(t).trim()).filter(Boolean) : [],
     maxChars: Number(env.UNCOIL_CODEX_MAX_CHARS || file.max_chars || 20000),
     debug: String(env.UNCOIL_CODEX_DEBUG ?? file.debug ?? "false") === "true",

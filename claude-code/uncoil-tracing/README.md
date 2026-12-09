@@ -32,6 +32,7 @@ Settings come from `~/.claude/uncoil.json`, then `<project>/.claude/uncoil.json`
 | `UNCOIL_CLAUDE_CODE_TAGS` | `tags` | none | Extra tags, comma separated. |
 | `UNCOIL_ENVIRONMENT` | `environment` | none | Environment label on every run. |
 | `UNCOIL_USER_ID` | `user_id` | none | End user id on every run, to split cost by person. |
+| `UNCOIL_REPO` | `repo` | name of the folder that holds `.git` | Sent as a `repo:<name>` tag so the Costs page can split spend by repo. Only the folder name is sent. Set to an empty value to leave it off. |
 | `UNCOIL_CLAUDE_CODE_MAX_CHARS` | `max_chars` | `20000` | Longest prompt, answer or tool output sent; longer text is cut. |
 | `UNCOIL_CLAUDE_CODE_DEBUG` | `debug` | `false` | Log what the hook does to stderr. |
 

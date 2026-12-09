@@ -33,7 +33,7 @@ export async function postSpan(config, span, { fetchImpl = fetch, retries = 2 } 
 /** Spans for one finished turn: one per model call, one per tool call, and a run end. Every span of a turn shares one run id. */
 export function turnSpans(session, turn, config) {
   const runId = id(session.sessionId, turn.id);
-  const common = { runId, sessionId: session.sessionId, environment: config.environment, endUserId: config.endUserId, tags: ["claude-code", ...config.tags], traceName: "Claude Code turn" };
+  const common = { runId, sessionId: session.sessionId, environment: config.environment, endUserId: config.endUserId, tags: ["claude-code", ...(config.repo ? [`repo:${config.repo}`] : []), ...config.tags], traceName: "Claude Code turn" };
   const prompt = clip(turn.prompt, config.maxChars) ?? "";
   const answer = clip(turn.answer, config.maxChars) ?? "";
   const iso = (time) => new Date(time ?? turn.startedAt ?? Date.now()).toISOString();
