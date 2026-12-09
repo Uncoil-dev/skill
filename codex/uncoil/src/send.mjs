@@ -11,10 +11,10 @@ export function clip(value, max) {
 // Secrets that commonly show up in prompts, tool input and command output.
 const SECRETS = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,
-  /\b(?:uncoil_sk_live|sk-ant|sk-proj|sk|ghp|gho|ghu|ghs|github_pat|glpat|xox[abprs]|AKIA|ASIA)[-_A-Za-z0-9]{12,}/g,
-  /\b(Bearer|Basic)\s+[-._~+/A-Za-z0-9]{12,}=*/gi,
-  /\b([A-Z0-9_]*(?:SECRET|TOKEN|PASSWORD|PASSWD|API_KEY|APIKEY|PRIVATE_KEY)[A-Z0-9_]*)(\s*[=:]\s*)(?!\d+\b)("[^"\n]*"|'[^'\n]*'|[^\s"']+)/gi,
-  /\b([a-z][a-z0-9+.-]*:\/\/[^\s:/@]+:)[^\s@/]+@/gi,
+  /\b(?:uncoil_sk_live_|sk-|gh[pousr]_|github_pat_|glpat-|xox[abprs]-)[A-Za-z0-9_-]{12,}|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g,
+  /\b(Bearer|Basic)\s+(?=[-._~+/A-Za-z0-9]*[0-9._~+/=-])[-._~+/A-Za-z0-9]{16,}=*/g,
+  /\b([A-Z0-9_]{0,40}?(?:SECRET|TOKEN|PASSWORD|PASSWD|API_KEY|APIKEY|ACCESS_KEY|PRIVATE_KEY)[A-Z0-9_]{0,40})(["']?\s*[=:]\s*)(?!\d{1,6}\b)(\\"(?:[^"\\]|\\.)*?\\"|"[^"\n]*"|'[^'\n]*'|[^\s"',}\\]+)/gi,
+  /\b([a-z][a-z0-9+.-]*:\/\/[^\s:/@]+:)[^\s@]+@/gi,
 ];
 
 /** Replaces keys, tokens, passwords and private keys with [secret]. */
@@ -31,7 +31,9 @@ export function shown(value, config, max = config.maxChars) {
   if (value === undefined || value === null || value === "") return undefined;
   const text = typeof value === "string" ? value : JSON.stringify(value);
   if (config.content !== "full") return `[hidden: ${text.length} characters]`;
-  return clip(scrub(text), max);
+  // Cut before scrubbing so a huge tool output cannot make the patterns slow; the 200 spare characters keep a secret at the cut whole.
+  const cleaned = scrub(text.slice(0, max + 200));
+  return text.length > max ? `${cleaned.slice(0, max)}\n[cut: ${text.length - max} more characters]` : cleaned;
 }
 
 const sleep = (time) => new Promise((resolve) => setTimeout(resolve, time));

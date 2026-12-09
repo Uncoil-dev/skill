@@ -136,3 +136,16 @@ test("full content still replaces keys, tokens and passwords with [secret]", () 
   assert.match(out, /postgres:\/\/app:\[secret\]@db\.internal/);
   assert.match(out, /the tokenizer counts 12 tokens, max_tokens: 4096/);
 });
+
+test("secret patterns cover JSON and quoted shell input, leave ordinary words alone and stay fast", () => {
+  const out = scrub([
+    JSON.stringify({ password: "hunter2", command: 'export DB_PASSWORD="p@ss word" && curl -H "Authorization: Bearer abc.def-123456789xyz" x' }),
+    "aws_secret_access_key = wJalrXUtnFEMI/K7MDENG and postgres://app:p/w@db.internal/app",
+    "skip_validation_checks skills-directory-name: Basic authentication is required, api_key=12345678",
+  ].join("\n"));
+  for (const secret of ["hunter2", "p@ss", "abc.def", "wJalr", "p/w", "12345678"]) assert.ok(!out.includes(secret), secret);
+  assert.match(out, /skip_validation_checks skills-directory-name: Basic authentication is required/);
+  const started = Date.now();
+  scrub("TOKEN".repeat(50000));
+  assert.ok(Date.now() - started < 500, "long input stays fast");
+});
