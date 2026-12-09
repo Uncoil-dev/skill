@@ -1,6 +1,6 @@
 # Uncoil plugin for OpenCode
 
-Sends each finished OpenCode reply to [Uncoil](https://www.uncoil.dev): the model call, tool calls (with errors), token use, cost and the answer. Works with OpenCode 1.x plugins.
+Sends each finished OpenCode reply to [Uncoil](https://www.uncoil.dev): the model, token use, cost, timing and every tool call with its name and errors. Prompts, answers and tool text stay on your machine unless you turn on full content. Works with OpenCode 1.x plugins.
 
 ## Install
 
@@ -33,13 +33,18 @@ Environment variables, or `~/.config/opencode/uncoil.json`:
 | `environment` | `UNCOIL_ENVIRONMENT` | none |
 | `userId` | `UNCOIL_USER_ID` | none |
 | `tags` | none | none |
+| `content` | `UNCOIL_OPENCODE_CONTENT` | `redacted`; set `full` to also send prompts, answers, tool input and tool output |
 | `maxChars` | none | `20000` per prompt, answer or tool output |
 
 Traces carry the `opencode` tag. Replies are sent when a session goes idle. The plugin remembers what it sent in `~/.config/opencode/uncoil-state.json`, so restarting does not send anything twice.
 
+## What gets sent
+
+By default prompts, answers, tool input and tool output are replaced with `[hidden: N characters]`; the model, tokens, cost, timing, tool names and errors are still sent. With `content` set to `full`, the text is sent too, cut to `maxChars`, after API keys, tokens, `PASSWORD=`/`SECRET=`-style values, passwords in connection strings and private keys are replaced with `[secret]`. Uncoil also masks emails, phone numbers and card numbers on arrival. This catches common patterns, not every secret, so leave full content off for work you do not want stored.
+
 ## Data
 
-Prompts, answers and tool inputs and outputs are sent to Uncoil. Uncoil removes obvious secrets and masks emails, phone numbers and card numbers. The plugin never blocks OpenCode: send errors are ignored and retried when the session next goes idle.
+With full content, prompts, answers and tool inputs and outputs are sent to Uncoil. The plugin never blocks OpenCode: send errors are ignored and retried when the session next goes idle.
 
 ## Develop
 

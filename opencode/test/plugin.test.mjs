@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { UncoilPlugin, buildSpans, flushSession, loadConfig } from "../uncoil.js";
+import { UncoilPlugin, buildSpans, flushSession, loadConfig, scrub } from "../uncoil.js";
 
-const config = (extra = {}) => ({ apiKey: "uncoil_sk_live_k", host: "https://eu.cloud.uncoil.dev", enabled: true, tags: ["app"], maxChars: 50, stateFile: join(mkdtempSync(join(tmpdir(), "oc-")), "state.json"), ...extra });
+const config = (extra = {}) => ({ apiKey: "uncoil_sk_live_k", host: "https://eu.cloud.uncoil.dev", enabled: true, content: "full", tags: ["app"], maxChars: 50, stateFile: join(mkdtempSync(join(tmpdir(), "oc-")), "state.json"), ...extra });
 
 const messages = [
   { info: { id: "u1", role: "user" }, parts: [{ type: "text", text: "fix the bug" }] },
@@ -56,4 +56,36 @@ test("stays off without a key and honours the off switch", async () => {
   delete process.env.UNCOIL_API_KEY;
   assert.deepEqual(await UncoilPlugin({}, {}), {});
   if (saved) process.env.UNCOIL_API_KEY = saved;
+});
+
+test("sends no prompt, answer or tool text unless full content is turned on", () => {
+  const home = mkdtempSync(join(tmpdir(), "h-"));
+  assert.equal(loadConfig({ env: {}, home }).content, "redacted");
+  assert.equal(loadConfig({ env: { UNCOIL_OPENCODE_CONTENT: "full" }, home }).content, "full");
+  const [run] = buildSpans("s1", messages, config({ content: "redacted" }));
+  const sent = JSON.stringify(run.spans);
+  for (const text of ["fix the bug", "no such file", "a.txt", "Done.", "ls"]) assert.ok(!sent.includes(text), text);
+  assert.equal(run.spans[0].input, "[hidden: 11 characters]");
+  assert.equal(run.spans[1].toolName, "bash");
+  assert.equal(run.spans[2].errorMessage, "[hidden: 12 characters]");
+  assert.equal(run.spans[2].errorType, "tool_error");
+  assert.deepEqual([run.spans[0].modelId, run.spans[0].inputTokens], ["claude-x", 10]);
+});
+
+test("full content still replaces keys, tokens and passwords with [secret]", () => {
+  const out = scrub("OPENAI_API_KEY=sk-proj-abcdefghijklmnop1234 and Bearer eyJhbGciOiJIUzI1NiJ9.abc for 12 tokens");
+  assert.equal(out, "OPENAI_API_KEY=[secret] and Bearer [secret] for 12 tokens");
+});
+
+test("secret patterns cover JSON and quoted shell input, leave ordinary words alone and stay fast", () => {
+  const out = scrub([
+    JSON.stringify({ password: "hunter2", command: 'export DB_PASSWORD="p@ss word" && curl -H "Authorization: Bearer abc.def-123456789xyz" x' }),
+    "aws_secret_access_key = wJalrXUtnFEMI/K7MDENG and postgres://app:p/w@db.internal/app",
+    "skip_validation_checks skills-directory-name: Basic authentication is required, api_key=12345678",
+  ].join("\n"));
+  for (const secret of ["hunter2", "p@ss", "abc.def", "wJalr", "p/w", "12345678"]) assert.ok(!out.includes(secret), secret);
+  assert.match(out, /skip_validation_checks skills-directory-name: Basic authentication is required/);
+  const started = Date.now();
+  scrub("TOKEN".repeat(50000));
+  assert.ok(Date.now() - started < 500, "long input stays fast");
 });
