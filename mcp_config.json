@@ -1,0 +1,21 @@
+{
+  "mcpServers": {
+    "docs": {
+      "url": "https://www.uncoil.dev/api/docs/mcp"
+    },
+    "traces": {
+      "url": "https://www.uncoil.dev/api/mcp",
+      "headers": {
+        "Authorization": "Bearer ${UNCOIL_API_KEY}"
+      },
+      "variables": [
+        {
+          "name": "UNCOIL_API_KEY",
+          "title": "Uncoil project API key",
+          "description": "A project API key (starts with uncoil_sk_live_). The trace server only reads runs from that project.",
+          "link": "https://www.uncoil.dev/dashboard"
+        }
+      ]
+    }
+  }
+}
