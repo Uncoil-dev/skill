@@ -8,6 +8,7 @@ Skills and plugins for [Uncoil](https://www.uncoil.dev), the observability platf
 | Claude Code | A plugin that sends every Claude Code turn to Uncoil as a trace | [`claude-code/uncoil-tracing`](claude-code/uncoil-tracing) |
 | Codex | A plugin that sends every Codex turn to Uncoil as a trace | [`codex/uncoil`](codex/uncoil) |
 | OpenCode | A plugin that sends every OpenCode reply to Uncoil as a trace | [`opencode`](opencode) |
+| Antigravity | The skills plus the Uncoil docs and trace servers | [`.antigravity-plugin`](.antigravity-plugin) |
 
 ## Skills for Claude Code and other agents
 
@@ -99,6 +100,17 @@ export UNCOIL_API_KEY=uncoil_sk_live_...
 
 Restart OpenCode. Full settings are in [`opencode/README.md`](opencode/README.md).
 
+## Antigravity plugin
+
+The same skills, plus the read-only Uncoil docs server and trace server. The plugin manifest is `.antigravity-plugin/plugin.json` and the servers are in `mcp_config.json`. Install it from a clone:
+
+```bash
+git clone https://github.com/Uncoil-dev/skill uncoil-skill
+agy plugin install ./uncoil-skill
+```
+
+Antigravity asks for your project key (`UNCOIL_API_KEY`) before it turns on the trace server.
+
 ## Use it
 
 Ask in plain words. Claude picks the right skill:
@@ -114,7 +126,7 @@ Skills never ask you to paste an API key into chat. Sign in with `npx @uncoil.de
 
 ## Contribute
 
-Edit the files in `skills/`, then run `node scripts/validate.mjs`. Plugin tests: `cd codex/uncoil && npm test`, `cd opencode && npm test` and `cd claude-code/uncoil-tracing && npm test`. The same checks run in CI.
+Edit the files in `skills/`, then run `node scripts/validate.mjs`. It also checks the Antigravity manifest, logo and `mcp_config.json`. Plugin tests: `cd codex/uncoil && npm test`, `cd opencode && npm test` and `cd claude-code/uncoil-tracing && npm test`. The same checks run in CI.
 
 ## License
 

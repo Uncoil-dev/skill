@@ -54,6 +54,30 @@ if (tracingListed?.source !== "./claude-code/uncoil-tracing") fail("marketplace.
 const tracingHooks = json("claude-code/uncoil-tracing/hooks/hooks.json");
 if (!tracingHooks.hooks?.Stop?.[0]?.hooks?.[0]?.command?.includes("${CLAUDE_PLUGIN_ROOT}/src/hook.mjs")) fail("claude-code tracing: Stop hook must run src/hook.mjs");
 
+const antigravity = json(".antigravity-plugin/plugin.json");
+for (const key of ["name", "displayName", "description", "version", "logo", "suggestedPrompts", "author"]) {
+  if (!antigravity[key]) fail(`antigravity plugin.json: missing "${key}"`);
+}
+if (antigravity.name !== plugin.name) fail("antigravity plugin.json: name must match the Claude plugin");
+if (antigravity.version !== plugin.version) fail("antigravity plugin.json: version must match the Claude plugin");
+if ((antigravity.suggestedPrompts ?? []).length > 3) fail("antigravity plugin.json: at most 3 suggestedPrompts");
+const logo = join(root, antigravity.logo ?? "missing");
+if (!existsSync(logo)) fail("antigravity plugin.json: logo file not found");
+else if (logo.endsWith(".png")) {
+  const png = readFileSync(logo);
+  const [width, height] = [png.readUInt32BE(16), png.readUInt32BE(20)];
+  if (width !== height || width < 128) fail("antigravity logo: must be square and at least 128x128");
+}
+const antigravityMcp = json("mcp_config.json");
+if ("variables" in antigravityMcp) fail("mcp_config.json: variables belong inside a server, not at the root");
+for (const [name, server] of Object.entries(antigravityMcp.mcpServers ?? {})) {
+  if (!server.url?.startsWith("https://")) fail(`mcp_config.json: ${name} needs an https url`);
+  for (const variable of server.variables ?? []) {
+    if (!JSON.stringify(server.headers ?? {}).includes(`\${${variable.name}}`)) fail(`mcp_config.json: ${name} declares ${variable.name} but never uses it`);
+  }
+}
+if (!Object.keys(antigravityMcp.mcpServers ?? {}).length) fail("mcp_config.json: no servers");
+
 const skillsDir = join(root, "skills");
 for (const name of readdirSync(skillsDir)) {
   const file = join(skillsDir, name, "SKILL.md");
