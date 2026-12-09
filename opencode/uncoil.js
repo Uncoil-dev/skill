@@ -27,6 +27,8 @@ export function loadConfig({ env = process.env, home = homedir(), options = {} }
     environment: env.UNCOIL_ENVIRONMENT || file.environment,
     endUserId: env.UNCOIL_USER_ID || file.userId,
     tags: Array.isArray(tags) ? tags.map(String) : [],
+    // Prompts, answers and tool text are only sent when this is "full"; otherwise only their length is.
+    content: String(env.UNCOIL_OPENCODE_CONTENT ?? file.content ?? "redacted").trim() === "full" ? "full" : "redacted",
     maxChars: Number(file.maxChars || 20000),
     stateFile: join(home, ".config", "opencode", "uncoil-state.json"),
   };
@@ -34,11 +36,33 @@ export function loadConfig({ env = process.env, home = homedir(), options = {} }
 
 const hash = (...parts) => createHash("sha1").update(parts.join("|")).digest("hex").slice(0, 32);
 
-const clip = (value, max) => {
-  if (value === undefined || value === null) return undefined;
+// Secrets that commonly show up in prompts, tool input and command output.
+const SECRETS = [
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,
+  /\b(?:uncoil_sk_live_|sk-|gh[pousr]_|github_pat_|glpat-|xox[abprs]-)[A-Za-z0-9_-]{12,}|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g,
+  /\b(Bearer|Basic)\s+(?=[-._~+/A-Za-z0-9]*[0-9._~+/=-])[-._~+/A-Za-z0-9]{16,}=*/g,
+  /\b([A-Z0-9_]{0,40}?(?:SECRET|TOKEN|PASSWORD|PASSWD|API_KEY|APIKEY|ACCESS_KEY|PRIVATE_KEY)[A-Z0-9_]{0,40})(["']?\s*[=:]\s*)(?!\d{1,6}\b)(\\"(?:[^"\\]|\\.)*?\\"|"[^"\n]*"|'[^'\n]*'|[^\s"',}\\]+)/gi,
+  /\b([a-z][a-z0-9+.-]*:\/\/[^\s:/@]+:)[^\s@]+@/gi,
+];
+
+/** Replaces keys, tokens, passwords and private keys with [secret]. */
+export function scrub(text) {
+  return SECRETS.reduce(
+    (out, pattern, index) =>
+      out.replace(pattern, (match, a, b) => (index === 2 ? `${a} [secret]` : index === 3 ? `${a}${b}[secret]` : index === 4 ? `${a}[secret]@` : "[secret]")),
+    text,
+  );
+}
+
+/** Text as it is sent: only its length unless full content is turned on, and then cleaned of secrets and cut to size. */
+export function shown(value, config, max = config.maxChars) {
+  if (value === undefined || value === null || value === "") return undefined;
   const text = typeof value === "string" ? value : JSON.stringify(value);
-  return text.length > max ? `${text.slice(0, max)}\n[cut: ${text.length - max} more characters]` : text;
-};
+  if (config.content !== "full") return `[hidden: ${text.length} characters]`;
+  // Cut before scrubbing so a huge tool output cannot make the patterns slow; the 200 spare characters keep a secret at the cut whole.
+  const cleaned = scrub(text.slice(0, max + 200));
+  return text.length > max ? `${cleaned.slice(0, max)}\n[cut: ${text.length - max} more characters]` : cleaned;
+}
 
 const iso = (time) => new Date(typeof time === "number" ? time : Date.now()).toISOString();
 const textOf = (parts = []) => parts.filter((p) => p.type === "text" && !p.synthetic).map((p) => p.text).join("\n");
@@ -62,12 +86,12 @@ export function buildSpans(sessionID, messages, config) {
   const out = [];
   for (const [promptId, replies] of runs) {
     const runId = hash(sessionID, promptId);
-    const prompt = clip(prompts.get(promptId) ?? "", config.maxChars);
+    const prompt = shown(prompts.get(promptId) ?? "", config);
     const common = { runId, sessionId: sessionID, environment: config.environment, endUserId: config.endUserId, tags: ["opencode", ...config.tags], traceName: "OpenCode turn" };
     const spans = [];
     for (const { info, parts } of replies) {
       const modelSpanId = hash(runId, info.id);
-      const answer = clip(textOf(parts), config.maxChars);
+      const answer = shown(textOf(parts), config);
       const failed = info.error ? (info.error.data?.message ?? info.error.name ?? "error") : undefined;
       spans.push({
         ...common,
@@ -82,7 +106,7 @@ export function buildSpans(sessionID, messages, config) {
         outputTokens: info.tokens?.output,
         costUsd: typeof info.cost === "number" && info.cost > 0 ? info.cost : undefined,
         metadata: { source: "opencode", provider: info.providerID, agent: info.mode },
-        ...(failed ? { errorType: String(info.error.name ?? "error"), errorMessage: String(failed) } : {}),
+        ...(failed ? { errorType: String(info.error.name ?? "error"), errorMessage: shown(String(failed), config) } : {}),
       });
       for (const part of parts) {
         if (part.type !== "tool" || !["completed", "error"].includes(part.state?.status)) continue;
@@ -95,9 +119,9 @@ export function buildSpans(sessionID, messages, config) {
           toolName: part.tool,
           createdAt: iso(part.state.time?.start),
           latencyMs: Math.max(0, (part.state.time?.end ?? 0) - (part.state.time?.start ?? 0)),
-          input: clip(part.state.input, config.maxChars) ?? "",
-          output: clip(failedTool ? part.state.error : part.state.output, config.maxChars) ?? "",
-          ...(failedTool ? { errorType: "tool_error", errorMessage: String(part.state.error ?? "failed") } : {}),
+          input: shown(part.state.input, config) ?? "",
+          output: shown(failedTool ? part.state.error : part.state.output, config) ?? "",
+          ...(failedTool ? { errorType: "tool_error", errorMessage: shown(String(part.state.error ?? "failed"), config) } : {}),
         });
       }
     }
@@ -110,7 +134,7 @@ export function buildSpans(sessionID, messages, config) {
       createdAt: iso(last.info.time.completed),
       latencyMs: Math.max(0, last.info.time.completed - replies[0].info.time.created),
       input: prompt || "(no prompt text)",
-      output: clip(textOf(last.parts), config.maxChars) || "(no text answer)",
+      output: shown(textOf(last.parts), config) || "(no text answer)",
     });
     out.push({ key: `${promptId}:${replies.map((r) => r.info.id).join(",")}`, spans: spans.map((s) => Object.fromEntries(Object.entries(s).filter(([, v]) => v !== undefined))) });
   }
