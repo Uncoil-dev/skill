@@ -6,7 +6,7 @@ description: >-
 
 # Debug a failed run
 
-This skill uses the `uncoil-traces` MCP server (tools `find_failed_runs`, `list_runs`, `get_run`). It is read-only and only sees the project that the API key belongs to.
+This skill uses the `uncoil-traces` MCP server (tools `find_failed_runs`, `list_runs`, `get_run`, `get_span`). It is read-only and only sees the project that the API key belongs to.
 
 ## 0. Check the connection
 
