@@ -1,6 +1,6 @@
 # Uncoil plugin for Codex
 
-Sends each finished Codex turn to [Uncoil](https://www.uncoil.dev): the model call, every tool call (with errors), token use and the answer. Open the project in Uncoil to see what Codex did and what it cost.
+Sends each finished Codex turn to [Uncoil](https://www.uncoil.dev): the model, token use, timing and every tool call with its name and errors. Prompts, answers and tool text stay on your machine unless you turn on full content. Open the project in Uncoil to see what Codex did and what it cost.
 
 ## Install
 
@@ -45,10 +45,15 @@ Environment variables win over files, and the project file wins over the home fi
 | `user_id` | `UNCOIL_USER_ID` | none |
 | `repo` | `UNCOIL_REPO` | name of the folder that holds `.git`, sent as a `repo:<name>` tag (only the name, never the path); empty turns it off |
 | `tags` | `UNCOIL_CODEX_TAGS` (comma separated) | none |
+| `content` | `UNCOIL_CODEX_CONTENT` | `redacted`; set `full` to also send prompts, answers, tool input and tool output |
 | `max_chars` | `UNCOIL_CODEX_MAX_CHARS` | `20000` per prompt, answer or tool output |
 | `debug` | `UNCOIL_CODEX_DEBUG` | `false` |
 
 Every trace carries the `codex` tag and the Codex session id, so a session reads as one conversation.
+
+## What gets sent
+
+By default prompts, answers, tool input and tool output are replaced with `[hidden: N characters]`; the model, tokens, timing, tool names and exit codes are still sent. With `content` set to `full`, the text is sent too, cut to `max_chars`, after API keys, tokens, `PASSWORD=`/`SECRET=`-style values, passwords in connection strings and private keys are replaced with `[secret]`. Uncoil also masks emails, phone numbers and card numbers on arrival. This catches common patterns, not every secret, so leave full content off for work you do not want stored.
 
 ## Data
 

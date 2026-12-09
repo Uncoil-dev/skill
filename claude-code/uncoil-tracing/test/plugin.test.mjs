@@ -5,11 +5,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../src/config.mjs";
 import { parseTranscript } from "../src/parse.mjs";
-import { turnSpans } from "../src/send.mjs";
+import { scrub, turnSpans } from "../src/send.mjs";
 import { run } from "../src/hook.mjs";
 
 const fixture = join(import.meta.dirname, "fixtures", "basic.jsonl");
-const base = { apiKey: "uncoil_sk_live_x", host: "https://eu.cloud.uncoil.dev", enabled: true, tags: [], maxChars: 100, debug: false };
+const base = { apiKey: "uncoil_sk_live_x", host: "https://eu.cloud.uncoil.dev", enabled: true, tags: [], content: "full", maxChars: 100, debug: false };
 
 test("splits turns at typed prompts and counts each model call's usage once", () => {
   const { sessionId, turns } = parseTranscript(readFileSync(fixture, "utf8"));
@@ -103,4 +103,49 @@ test("tags spans with the repo folder so spend can be split by repo", () => {
   const tagged = turnSpans(session, session.turns[0], { ...base, repo: "billing" });
   assert.ok(tagged.every((span) => span.tags.includes("repo:billing")));
   assert.ok(turnSpans(session, session.turns[0], base).every((span) => !span.tags.some((tag) => tag.startsWith("repo:"))));
+});
+
+test("sends no prompt, answer or tool text unless full content is turned on", () => {
+  const home = mkdtempSync(join(tmpdir(), "home-"));
+  const cwd = mkdtempSync(join(tmpdir(), "proj-"));
+  assert.equal(loadConfig({ env: {}, cwd, home }).content, "redacted");
+  assert.equal(loadConfig({ env: { UNCOIL_CLAUDE_CODE_CONTENT: "full" }, cwd, home }).content, "full");
+  const session = parseTranscript(readFileSync(fixture, "utf8"));
+  const spans = turnSpans(session, session.turns[0], { ...base, content: "redacted" });
+  const sent = JSON.stringify(spans);
+  for (const text of ["Fix the failing test", "Fixed the import.", "npm test", "1 test failed"]) assert.ok(!sent.includes(text), text);
+  assert.equal(spans.at(-1).input, "[hidden: 20 characters]");
+  assert.equal(spans[2].toolName, "Bash");
+  assert.equal(spans[2].errorMessage, "tool returned an error");
+  assert.deepEqual([spans[0].modelId, spans[0].inputTokens], [session.turns[0].calls[0].model, 115]);
+});
+
+test("full content still replaces keys, tokens and passwords with [secret]", () => {
+  const text = [
+    "export OPENAI_API_KEY=sk-proj-abcdefghijklmnop1234",
+    "token ghp_abcdefghijklmnopqrstuvwxyz0123",
+    "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.abc.def",
+    'DB_PASSWORD: "hunter2 hunter2"',
+    "postgres://app:s3cret@db.internal:5432/app",
+    "-----BEGIN RSA PRIVATE KEY-----\nMIIEow\n-----END RSA PRIVATE KEY-----",
+    "the tokenizer counts 12 tokens, max_tokens: 4096",
+  ].join("\n");
+  const out = scrub(text);
+  for (const secret of ["sk-proj-abc", "ghp_abc", "eyJhbGci", "hunter2", "s3cret", "MIIEow"]) assert.ok(!out.includes(secret), secret);
+  assert.match(out, /OPENAI_API_KEY=\[secret\]/);
+  assert.match(out, /postgres:\/\/app:\[secret\]@db\.internal/);
+  assert.match(out, /the tokenizer counts 12 tokens, max_tokens: 4096/);
+});
+
+test("secret patterns cover JSON and quoted shell input, leave ordinary words alone and stay fast", () => {
+  const out = scrub([
+    JSON.stringify({ password: "hunter2", command: 'export DB_PASSWORD="p@ss word" && curl -H "Authorization: Bearer abc.def-123456789xyz" x' }),
+    "aws_secret_access_key = wJalrXUtnFEMI/K7MDENG and postgres://app:p/w@db.internal/app",
+    "skip_validation_checks skills-directory-name: Basic authentication is required, api_key=12345678",
+  ].join("\n"));
+  for (const secret of ["hunter2", "p@ss", "abc.def", "wJalr", "p/w", "12345678"]) assert.ok(!out.includes(secret), secret);
+  assert.match(out, /skip_validation_checks skills-directory-name: Basic authentication is required/);
+  const started = Date.now();
+  scrub("TOKEN".repeat(50000));
+  assert.ok(Date.now() - started < 500, "long input stays fast");
 });

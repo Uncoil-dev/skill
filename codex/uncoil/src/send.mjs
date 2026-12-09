@@ -8,6 +8,34 @@ export function clip(value, max) {
   return text.length > max ? `${text.slice(0, max)}\n[cut: ${text.length - max} more characters]` : text;
 }
 
+// Secrets that commonly show up in prompts, tool input and command output.
+const SECRETS = [
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,
+  /\b(?:uncoil_sk_live_|sk-|gh[pousr]_|github_pat_|glpat-|xox[abprs]-)[A-Za-z0-9_-]{12,}|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b/g,
+  /\b(Bearer|Basic)\s+(?=[-._~+/A-Za-z0-9]*[0-9._~+/=-])[-._~+/A-Za-z0-9]{16,}=*/g,
+  /\b([A-Z0-9_]{0,40}?(?:SECRET|TOKEN|PASSWORD|PASSWD|API_KEY|APIKEY|ACCESS_KEY|PRIVATE_KEY)[A-Z0-9_]{0,40})(["']?\s*[=:]\s*)(?!\d{1,6}\b)(\\"(?:[^"\\]|\\.)*?\\"|"[^"\n]*"|'[^'\n]*'|[^\s"',}\\]+)/gi,
+  /\b([a-z][a-z0-9+.-]*:\/\/[^\s:/@]+:)[^\s@]+@/gi,
+];
+
+/** Replaces keys, tokens, passwords and private keys with [secret]. */
+export function scrub(text) {
+  return SECRETS.reduce(
+    (out, pattern, index) =>
+      out.replace(pattern, (match, a, b) => (index === 2 ? `${a} [secret]` : index === 3 ? `${a}${b}[secret]` : index === 4 ? `${a}[secret]@` : "[secret]")),
+    text,
+  );
+}
+
+/** Text as it is sent: only its length unless full content is turned on, and then cleaned of secrets and cut to size. */
+export function shown(value, config, max = config.maxChars) {
+  if (value === undefined || value === null || value === "") return undefined;
+  const text = typeof value === "string" ? value : JSON.stringify(value);
+  if (config.content !== "full") return `[hidden: ${text.length} characters]`;
+  // Cut before scrubbing so a huge tool output cannot make the patterns slow; the 200 spare characters keep a secret at the cut whole.
+  const cleaned = scrub(text.slice(0, max + 200));
+  return text.length > max ? `${cleaned.slice(0, max)}\n[cut: ${text.length - max} more characters]` : cleaned;
+}
+
 const sleep = (time) => new Promise((resolve) => setTimeout(resolve, time));
 
 /** Posts one span. Retries rate limits and server errors; returns true when Uncoil accepted it. */
@@ -35,8 +63,8 @@ export function turnSpans(session, turn, config) {
   const runId = id(session.sessionId, turn.id);
   const modelSpanId = id(runId, "model");
   const common = { runId, sessionId: session.sessionId, environment: config.environment, endUserId: config.endUserId, tags: ["codex", ...(config.repo ? [`repo:${config.repo}`] : []), ...config.tags], traceName: "Codex turn" };
-  const prompt = clip(turn.prompt, config.maxChars) ?? "";
-  const answer = clip(turn.answer, config.maxChars) ?? "";
+  const prompt = shown(turn.prompt, config) ?? "";
+  const answer = shown(turn.answer, config) ?? "";
   const latency = Math.max(0, (turn.endedAt ?? 0) - (turn.startedAt ?? 0));
   const spans = [
     {
@@ -62,8 +90,8 @@ export function turnSpans(session, turn, config) {
       toolName: tool.name,
       createdAt: new Date(tool.startedAt ?? turn.startedAt ?? Date.now()).toISOString(),
       latencyMs: Math.max(0, (tool.endedAt ?? 0) - (tool.startedAt ?? 0)),
-      input: clip(tool.input, config.maxChars) ?? "",
-      output: clip(tool.output, config.maxChars) ?? (tool.error ? "" : "(no output)"),
+      input: shown(tool.input, config) ?? "",
+      output: shown(tool.output, config) ?? (tool.error ? "" : "(no output)"),
       ...(tool.error ? { errorType: "tool_error", errorMessage: tool.error } : {}),
     });
   });

@@ -46,6 +46,8 @@ export function loadConfig({ env = process.env, cwd = process.cwd(), home = home
     endUserId: env.UNCOIL_USER_ID || file.user_id || undefined,
     repo: String(env.UNCOIL_REPO ?? file.repo ?? repoName(cwd)).trim(),
     tags: Array.isArray(tags) ? tags.map((t) => String(t).trim()).filter(Boolean) : [],
+    // Prompts, answers and tool text are only sent when this is "full"; otherwise only their length is.
+    content: String(env.UNCOIL_CLAUDE_CODE_CONTENT ?? file.content ?? "redacted").trim() === "full" ? "full" : "redacted",
     maxChars: Number(env.UNCOIL_CLAUDE_CODE_MAX_CHARS || file.max_chars || 20000),
     debug: String(env.UNCOIL_CLAUDE_CODE_DEBUG ?? file.debug ?? "false") === "true",
     stateDir: join(home, ".claude", "uncoil-state"),

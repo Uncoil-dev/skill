@@ -1,6 +1,6 @@
 {
   "name": "uncoil",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Send Codex sessions to Uncoil as traces.",
   "author": { "name": "Uncoil", "url": "https://www.uncoil.dev" },
   "homepage": "https://www.uncoil.dev/docs/codex-plugin",
