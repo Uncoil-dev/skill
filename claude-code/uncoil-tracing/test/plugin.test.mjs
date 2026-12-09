@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../src/config.mjs";
@@ -88,4 +88,19 @@ test("config reads ~/.claude/uncoil.json settings, lets env win and takes the re
   assert.equal(loadConfig({ env: { ...env, UNCOIL_CLAUDE_CODE_ENABLED: "false" }, cwd, home }).enabled, false);
   assert.equal(loadConfig({ env: { UNCOIL_HOST: "https://x.test/" }, cwd, home }).host, "https://x.test");
   assert.equal(loadConfig({ env, cwd, home }).stateDir, join(home, ".claude", "uncoil-state"));
+});
+
+test("tags spans with the repo folder so spend can be split by repo", () => {
+  const root = mkdtempSync(join(tmpdir(), "shop-api-"));
+  mkdirSync(join(root, ".git"));
+  mkdirSync(join(root, "src", "lib"), { recursive: true });
+  const home = mkdtempSync(join(tmpdir(), "home-"));
+  const repo = loadConfig({ env: {}, cwd: join(root, "src", "lib"), home }).repo;
+  assert.equal(repo, root.split(/[\\/]/).at(-1), "named after the folder that holds .git");
+  assert.equal(loadConfig({ env: { UNCOIL_REPO: "billing" }, cwd: root, home }).repo, "billing");
+  assert.equal(loadConfig({ env: { UNCOIL_REPO: "" }, cwd: root, home }).repo, "", "an empty value turns the tag off");
+  const session = parseTranscript(readFileSync(fixture, "utf8"));
+  const tagged = turnSpans(session, session.turns[0], { ...base, repo: "billing" });
+  assert.ok(tagged.every((span) => span.tags.includes("repo:billing")));
+  assert.ok(turnSpans(session, session.turns[0], base).every((span) => !span.tags.some((tag) => tag.startsWith("repo:"))));
 });

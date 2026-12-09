@@ -34,7 +34,7 @@ export async function postSpan(config, span, { fetchImpl = fetch, retries = 2 } 
 export function turnSpans(session, turn, config) {
   const runId = id(session.sessionId, turn.id);
   const modelSpanId = id(runId, "model");
-  const common = { runId, sessionId: session.sessionId, environment: config.environment, endUserId: config.endUserId, tags: ["codex", ...config.tags], traceName: "Codex turn" };
+  const common = { runId, sessionId: session.sessionId, environment: config.environment, endUserId: config.endUserId, tags: ["codex", ...(config.repo ? [`repo:${config.repo}`] : []), ...config.tags], traceName: "Codex turn" };
   const prompt = clip(turn.prompt, config.maxChars) ?? "";
   const answer = clip(turn.answer, config.maxChars) ?? "";
   const latency = Math.max(0, (turn.endedAt ?? 0) - (turn.startedAt ?? 0));

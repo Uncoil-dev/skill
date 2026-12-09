@@ -63,5 +63,6 @@ if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).
   } catch {
     // no usable hook input
   }
-  await run(input).catch(() => {});
+  // Hooks name the folder the agent works in; settings and the repo name are read from there.
+  await run(input, loadConfig({ cwd: typeof input.cwd === "string" && input.cwd ? input.cwd : process.cwd() })).catch(() => {});
 }

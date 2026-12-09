@@ -43,6 +43,7 @@ Environment variables win over files, and the project file wins over the home fi
 | `enabled` | `UNCOIL_CODEX_ENABLED` | `true`; set `false` to switch off |
 | `environment` | `UNCOIL_ENVIRONMENT` | none |
 | `user_id` | `UNCOIL_USER_ID` | none |
+| `repo` | `UNCOIL_REPO` | name of the folder that holds `.git`, sent as a `repo:<name>` tag (only the name, never the path); empty turns it off |
 | `tags` | `UNCOIL_CODEX_TAGS` (comma separated) | none |
 | `max_chars` | `UNCOIL_CODEX_MAX_CHARS` | `20000` per prompt, answer or tool output |
 | `debug` | `UNCOIL_CODEX_DEBUG` | `false` |
