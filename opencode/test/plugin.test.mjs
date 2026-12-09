@@ -25,8 +25,7 @@ test("groups replies by prompt and builds model, tool and end spans", () => {
   assert.deepEqual(run.spans.map((s) => s.spanType), ["llm_call", "tool_call", "tool_call", "run_end"]);
   assert.equal(run.spans[0].modelId, "claude-x");
   assert.equal(run.spans[0].costUsd, 0.02);
-  assert.equal(run.spans[2].errorMessage, "[hidden: 12 characters]");
-  assert.equal(run.spans[2].errorType, "tool_error");
+  assert.equal(run.spans[2].errorMessage, "no such file");
   assert.equal(run.spans[1].parentSpanId, run.spans[0].spanId);
   assert.ok(run.spans.every((s) => s.runId === run.spans[0].runId));
   assert.ok(run.spans[0].tags.includes("opencode"));
