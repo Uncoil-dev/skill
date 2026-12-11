@@ -66,7 +66,7 @@ Sends each finished Claude Code turn (model calls, tool calls and their errors, 
 /plugin install uncoil-tracing@uncoil
 ```
 
-Set your project key where Claude Code runs, for example `export UNCOIL_API_KEY=uncoil_sk_live_...`, and restart Claude Code. Full settings are in [`claude-code/uncoil-tracing/README.md`](claude-code/uncoil-tracing/README.md).
+Start a new session: your browser opens to sign up or sign in, and one click connects it. No key to copy. You can still set `UNCOIL_API_KEY` yourself. Full settings are in [`claude-code/uncoil-tracing/README.md`](claude-code/uncoil-tracing/README.md).
 
 ## Codex plugin
 

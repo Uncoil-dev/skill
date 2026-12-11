@@ -149,3 +149,32 @@ test("secret patterns cover JSON and quoted shell input, leave ordinary words al
   scrub("TOKEN".repeat(50000));
   assert.ok(Date.now() - started < 500, "long input stays fast");
 });
+
+test("with no key, session start opens a browser sign-in and saves the approved key for later turns", async () => {
+  const { startConnect, finishConnect } = await import("../src/connect.mjs");
+  const { createPublicKey, publicEncrypt, constants } = await import("node:crypto");
+  const home = mkdtempSync(join(tmpdir(), "uncoil-connect-"));
+  const opened = [];
+  let polls = 0;
+  const fetchImpl = async (url, init) => {
+    const body = JSON.parse(init.body);
+    if (url.endsWith("/start")) {
+      assert.equal(body.newProjectName, "my-app");
+      return { status: 200, json: async () => ({ deviceCode: "d".repeat(40), verificationUrl: "https://eu.cloud.uncoil.dev/cli/login?code=AB12", expiresAt: Date.now() + 600_000 }) };
+    }
+    if (++polls === 1) return { status: 200, json: async () => ({ status: "pending" }) };
+    const pending = JSON.parse(readFileSync(join(home, ".claude", "uncoil-state", "connect.json"), "utf8"));
+    const encryptedKey = publicEncrypt({ key: createPublicKey(pending.privateKey), padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: "sha256" }, Buffer.from("uncoil_sk_live_eu_new")).toString("base64");
+    return { status: 200, json: async () => ({ status: "approved", encryptedKey }) };
+  };
+  const config = { ...base, apiKey: "", repo: "my-app" };
+  const message = await startConnect({ config, home, fetchImpl, open: (url) => opened.push(url), poll: () => {} });
+  assert.match(message, /cli\/login\?code=AB12/);
+  assert.deepEqual(opened, ["https://eu.cloud.uncoil.dev/cli/login?code=AB12"]);
+  assert.match(await startConnect({ config, home, fetchImpl, open: (url) => opened.push(url), poll: () => {} }), /AB12/, "a second session reuses the open sign-in");
+  assert.equal(opened.length, 1);
+
+  assert.equal(await finishConnect({ home, fetchImpl, sleep: async () => {} }), "approved");
+  assert.equal(loadConfig({ env: {}, cwd: home, home }).apiKey, "uncoil_sk_live_eu_new");
+  assert.equal(await startConnect({ config: loadConfig({ env: {}, cwd: home, home }), home, fetchImpl }), undefined, "nothing to do once connected");
+});

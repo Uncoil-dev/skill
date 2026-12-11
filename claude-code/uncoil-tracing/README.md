@@ -11,13 +11,15 @@ It has no dependencies and never blocks Claude Code. If Uncoil cannot be reached
 /plugin install uncoil-tracing@uncoil
 ```
 
-Set your project key where Claude Code runs, then restart it:
+Start a new Claude Code session. If no project key is set, your browser opens an Uncoil page: sign up or sign in and approve. That creates a project named after your repo, saves its key to `~/.claude/uncoil.json`, and tracing starts with the next answer. No key to copy.
+
+Prefer to set the key yourself? Export it where Claude Code runs, or put it in the `env` block of `~/.claude/settings.json`:
 
 ```bash
 export UNCOIL_API_KEY=uncoil_sk_live_...
 ```
 
-Or put it in the `env` block of `~/.claude/settings.json`. Nothing is sent without a key.
+Nothing is sent without a key. Set `UNCOIL_CLAUDE_CODE_ENABLED=false` to stop the sign-in page from opening.
 
 ## Settings
 
@@ -25,7 +27,7 @@ Settings come from `~/.claude/uncoil.json`, then `<project>/.claude/uncoil.json`
 
 | Environment variable | File key | Default | What it does |
 | --- | --- | --- | --- |
-| `UNCOIL_API_KEY` | `api_key` | none | Project key. Required. |
+| `UNCOIL_API_KEY` | `api_key` | saved by the browser sign-in | Project key. |
 | `UNCOIL_REGION` | `region` | from the key, else `eu` | `eu` or `us`. |
 | `UNCOIL_HOST` | `host` | region host | Send to another Uncoil host. |
 | `UNCOIL_CLAUDE_CODE_ENABLED` | `enabled` | `true` | Set to `false` to stop sending, for example in one project. |
@@ -47,7 +49,7 @@ Input tokens include cached tokens; the cache split is kept on each model call. 
 
 ## How it works
 
-A `Stop` hook reads the session transcript after each answer and sends the turns it has not sent before. It remembers sent turns in `~/.claude/uncoil-state`.
+A `SessionStart` hook starts the browser sign-in when no key is set; a small background process waits for your approval and saves the key. A `Stop` hook reads the session transcript after each answer and sends the turns it has not sent before. It remembers sent turns in `~/.claude/uncoil-state`.
 
 ## Test
 
