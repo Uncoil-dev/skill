@@ -16,8 +16,11 @@ The user should only have to click once in the browser. Never ask them to paste 
 Find the user's home folder as an absolute path (`echo $HOME`, or `echo %USERPROFILE%` on Windows cmd). Name the project after the current repo folder. Then run, with the absolute path filled in:
 
 ```bash
+mkdir -p "<home>/.uncoil" && touch "<home>/.uncoil/.env"
 npx -y @uncoil.dev/sdk login --new "<repo folder name>" --env-file "<home>/.uncoil/.env"
 ```
+
+Create the file first: Node itself reads `--env-file` and stops with "not found" when the file is missing. On Windows PowerShell use `New-Item -Force` for the folder and file. Behind an HTTP proxy, run the command with `NODE_USE_ENV_PROXY=1` so Node's fetch uses it.
 
 It opens the browser and prints a link and a code. Show both to the user in one line ("Click Connect on the page that just opened"), then wait for the command to finish. The user signs up or signs in and clicks Connect. The key is saved to `~/.uncoil/.env`, which every Uncoil coding-agent plugin reads. If the command could not open a browser, the printed link works too.
 
