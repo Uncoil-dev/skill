@@ -10,6 +10,14 @@ Skills and plugins for [Uncoil](https://www.uncoil.dev), the observability platf
 | OpenCode | A plugin that sends every OpenCode reply to Uncoil as a trace | [`opencode`](opencode) |
 | Antigravity | The skills plus the Uncoil docs and trace servers | [`.antigravity-plugin`](.antigravity-plugin) |
 
+## Connect any coding agent in one sentence
+
+Tell your agent:
+
+> Connect this agent to Uncoil by following https://raw.githubusercontent.com/Uncoil-dev/skill/main/skills/connect-uncoil/SKILL.md
+
+It runs the browser sign-in (you click Connect once), saves the key to `~/.uncoil/.env`, which every plugin here reads, and turns on tracing for itself.
+
 ## Skills for Claude Code and other agents
 
 Skills teach Claude Code (and other agents that read the Agent Skills format) how to work with Uncoil.
@@ -19,6 +27,7 @@ Skills teach Claude Code (and other agents that read the Agent Skills format) ho
 | Skill | What it does |
 | --- | --- |
 | [`uncoil`](skills/uncoil/SKILL.md) | Main skill. Looks up current Uncoil docs and applies the SDK rules that every Uncoil task needs. |
+| [`connect-uncoil`](skills/connect-uncoil/SKILL.md) | Connects the coding agent itself (Claude Code, Codex, OpenCode) with one browser click, so every session shows its cost and steps. |
 | [`instrument-with-uncoil`](skills/instrument-with-uncoil/SKILL.md) | Adds tracing to an agent project, signs in from the terminal and verifies that a first trace arrives. |
 | [`debug-uncoil-traces`](skills/debug-uncoil-traces/SKILL.md) | Finds out why runs are missing, steps are flat, cost is zero or calls appear twice. |
 | [`migrate-to-uncoil`](skills/migrate-to-uncoil/SKILL.md) | Moves tracing from LangSmith, Helicone, an OpenTelemetry setup or another tool to Uncoil. |

@@ -32,10 +32,23 @@ function regionOfKey(key) {
  * Settings come from ~/.codex/uncoil.json, then <project>/.codex/uncoil.json,
  * then environment variables. Later sources win.
  */
+/** Key saved by `npx @uncoil.dev/sdk login --env-file ~/.uncoil/.env`, shared by every coding-agent plugin. */
+function sharedCredentials(home) {
+  const out = {};
+  try {
+    for (const line of readFileSync(join(home, ".uncoil", ".env"), "utf8").split(/\r?\n/)) {
+      const match = /^\s*(?:export\s+)?(UNCOIL_API_KEY|UNCOIL_REGION)\s*=\s*"?([^"\s]*)"?\s*$/.exec(line);
+      if (match) out[match[1]] = match[2];
+    }
+  } catch { /* no shared sign-in */ }
+  return out;
+}
+
 export function loadConfig({ env = process.env, cwd = process.cwd(), home = homedir() } = {}) {
   const file = { ...readJson(join(home, ".codex", "uncoil.json")), ...readJson(join(cwd, ".codex", "uncoil.json")) };
-  const apiKey = env.UNCOIL_API_KEY || file.api_key || "";
-  const host = (env.UNCOIL_HOST || file.host || DEFAULT_HOSTS[env.UNCOIL_REGION || file.region || regionOfKey(apiKey)] || DEFAULT_HOSTS.eu).replace(/\/+$/, "");
+  const shared = sharedCredentials(home);
+  const apiKey = env.UNCOIL_API_KEY || file.api_key || shared.UNCOIL_API_KEY || "";
+  const host = (env.UNCOIL_HOST || file.host || DEFAULT_HOSTS[env.UNCOIL_REGION || file.region || shared.UNCOIL_REGION || regionOfKey(apiKey)] || DEFAULT_HOSTS.eu).replace(/\/+$/, "");
   const enabledSetting = env.UNCOIL_CODEX_ENABLED ?? file.enabled;
   const tags = env.UNCOIL_CODEX_TAGS ? env.UNCOIL_CODEX_TAGS.split(",") : file.tags;
   return {

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../src/config.mjs";
@@ -179,4 +179,14 @@ test("with no key, session start opens a browser sign-in and saves the approved 
   assert.equal(await startConnect({ config: loadConfig({ env: {}, cwd: home, home }), home, fetchImpl }), undefined, "nothing to do once connected");
   assert.match(await startConnect({ config, home, fetchImpl, open: (url) => opened.push(url), poll: () => {} }), /AB12/);
   assert.equal(opened.length, 1, "a later sign-in shows the link without opening the browser again");
+});
+
+test("reads the key from the shared ~/.uncoil/.env that one sign-in writes for every agent", () => {
+  const home = mkdtempSync(join(tmpdir(), "uncoil-shared-"));
+  mkdirSync(join(home, ".uncoil"));
+  writeFileSync(join(home, ".uncoil", ".env"), "UNCOIL_API_KEY=uncoil_sk_live_us_shared\r\nUNCOIL_PROJECT_ID=p1\r\n");
+  const config = loadConfig({ env: {}, cwd: home, home });
+  assert.equal(config.apiKey, "uncoil_sk_live_us_shared");
+  assert.equal(config.host, "https://us.cloud.uncoil.dev");
+  assert.equal(loadConfig({ env: { UNCOIL_API_KEY: "uncoil_sk_live_eu_env" }, cwd: home, home }).apiKey, "uncoil_sk_live_eu_env", "the environment still wins");
 });

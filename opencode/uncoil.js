@@ -15,10 +15,23 @@ const readJson = (path) => {
   }
 };
 
+/** Key saved by `npx @uncoil.dev/sdk login --env-file ~/.uncoil/.env`, shared by every coding-agent plugin. */
+function sharedCredentials(home) {
+  const out = {};
+  try {
+    for (const line of readFileSync(join(home, ".uncoil", ".env"), "utf8").split(/\r?\n/)) {
+      const match = /^\s*(?:export\s+)?(UNCOIL_API_KEY|UNCOIL_REGION)\s*=\s*"?([^"\s]*)"?\s*$/.exec(line);
+      if (match) out[match[1]] = match[2];
+    }
+  } catch { /* no shared sign-in */ }
+  return out;
+}
+
 export function loadConfig({ env = process.env, home = homedir(), options = {} } = {}) {
   const file = readJson(join(home, ".config", "opencode", "uncoil.json"));
-  const apiKey = env.UNCOIL_API_KEY || options.apiKey || file.apiKey || "";
-  const region = env.UNCOIL_REGION || file.region || /^uncoil_sk_live_(eu|us)_/.exec(apiKey)?.[1] || "eu";
+  const shared = sharedCredentials(home);
+  const apiKey = env.UNCOIL_API_KEY || options.apiKey || file.apiKey || shared.UNCOIL_API_KEY || "";
+  const region = env.UNCOIL_REGION || file.region || shared.UNCOIL_REGION || /^uncoil_sk_live_(eu|us)_/.exec(apiKey)?.[1] || "eu";
   const tags = options.tags ?? file.tags ?? [];
   return {
     apiKey,
