@@ -38,7 +38,9 @@ export async function startConnect({ config = loadConfig(), home = homedir(), fe
   const { deviceCode, verificationUrl, expiresAt } = started.data;
   mkdirSync(join(home, ".claude", "uncoil-state"), { recursive: true });
   writeFileSync(pendingFile(home), JSON.stringify({ host: config.host, deviceCode, verificationUrl, expiresAt, privateKey: privateKey.export({ type: "pkcs8", format: "pem" }) }), { mode: 0o600 });
-  open(verificationUrl);
+  // The browser opens on its own only the first time; later sessions just show the link, so an ignored sign-in never nags.
+  const opened = join(home, ".claude", "uncoil-state", "connect-opened");
+  if (!readJson(opened)) { writeFileSync(opened, "true"); open(verificationUrl); }
   poll(home);
   return `Connect Uncoil to see this session's cost and steps: ${verificationUrl} (sign up or sign in, then approve; tracing starts on its own).`;
 }

@@ -177,4 +177,6 @@ test("with no key, session start opens a browser sign-in and saves the approved 
   assert.equal(await finishConnect({ home, fetchImpl, sleep: async () => {} }), "approved");
   assert.equal(loadConfig({ env: {}, cwd: home, home }).apiKey, "uncoil_sk_live_eu_new");
   assert.equal(await startConnect({ config: loadConfig({ env: {}, cwd: home, home }), home, fetchImpl }), undefined, "nothing to do once connected");
+  assert.match(await startConnect({ config, home, fetchImpl, open: (url) => opened.push(url), poll: () => {} }), /AB12/);
+  assert.equal(opened.length, 1, "a later sign-in shows the link without opening the browser again");
 });
