@@ -7,6 +7,7 @@ Skills and plugins for [Uncoil](https://www.uncoil.dev), the observability platf
 | Claude Code and Cursor | Skills that add tracing, debug traces and migrate from other tools | [`skills/`](skills) |
 | Claude Code | A plugin that sends every Claude Code turn to Uncoil as a trace | [`claude-code/uncoil-tracing`](claude-code/uncoil-tracing) |
 | Codex | A plugin that sends every Codex turn to Uncoil as a trace | [`codex/uncoil`](codex/uncoil) |
+| Claude Code and Codex | A free CLI that shows spend per day, repo and session, and why a session cost so much | [`spend`](spend) |
 | OpenCode | A plugin that sends every OpenCode reply to Uncoil as a trace | [`opencode`](opencode) |
 | Antigravity | The skills plus the Uncoil docs and trace servers | [`.antigravity-plugin`](.antigravity-plugin) |
 

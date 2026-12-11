@@ -18,3 +18,5 @@ jobs:
         working-directory: opencode
       - run: npm test
         working-directory: claude-code/uncoil-tracing
+      - run: npm test
+        working-directory: spend
