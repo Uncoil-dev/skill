@@ -40,6 +40,7 @@ Skills teach Claude Code (and other agents that read the Agent Skills format) ho
 | [`build-test-dataset`](skills/build-test-dataset/SKILL.md) | Builds a small, balanced test dataset from real traces. |
 | [`set-up-ai-quality-tests`](skills/set-up-ai-quality-tests/SKILL.md) | Sets up repeatable quality tests with scores and a pass bar. |
 | [`tune-ai-judge`](skills/tune-ai-judge/SKILL.md) | Builds an AI judge and tunes it against answers a person has labeled. |
+| [`grade-ai-checks`](skills/grade-ai-checks/SKILL.md) | Grades the project's AI checks with your own agent, on your own model plan. |
 | [`add-quality-checks-to-ci`](skills/add-quality-checks-to-ci/SKILL.md) | Runs quality checks on every pull request and fails the build when quality drops. |
 
 The plugin also registers the read-only Uncoil docs server (`https://www.uncoil.dev/api/docs/mcp`), so Claude can search and read the documentation. It also registers the read-only trace server (`https://www.uncoil.dev/api/mcp`), which reads the project key from the `UNCOIL_API_KEY` environment variable and lets Claude list and read failed runs.
