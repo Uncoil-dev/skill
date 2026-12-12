@@ -39,7 +39,7 @@ Do only the part for yourself. Merge into existing files; never drop other setti
   ```
 - **Codex**: run `codex plugin marketplace add Uncoil-dev/skill`, then in `~/.codex/config.toml` set `hooks = true` under `[features]` and `enabled = true` under `[plugins."uncoil@uncoil"]`. Tell the user to restart Codex and trust the Uncoil `Stop` hook in `/hooks`.
 - **OpenCode**: download `https://raw.githubusercontent.com/Uncoil-dev/skill/main/opencode/uncoil.js` into `~/.config/opencode/plugins/uncoil.js`, then tell the user to restart OpenCode.
-- **Any other agent** (Cursor, Windsurf, Gemini CLI and others): add the read-only trace server `https://www.uncoil.dev/api/mcp` to the agent's MCP settings with header `Authorization: Bearer ${UNCOIL_API_KEY}` read from `~/.uncoil/.env`, so you can read runs. Session tracing for these agents is not available yet; say so plainly.
+- **Any other agent** (Cursor, Windsurf, Gemini CLI and others): add the trace server `https://www.uncoil.dev/api/mcp` to the agent's MCP settings with header `Authorization: Bearer ${UNCOIL_API_KEY}` read from `~/.uncoil/.env`, so you can read runs and grade AI checks. Session tracing for these agents is not available yet; say so plainly.
 
 ## 3. Confirm
 

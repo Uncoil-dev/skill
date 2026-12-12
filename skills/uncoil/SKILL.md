@@ -35,6 +35,7 @@ To see what Codex or OpenCode did in a session, use the plugins in this reposito
 - Coming from another tool: use `migrate-to-uncoil`.
 - Where the agent fails, what goes wrong most, what to fix first: use `find-agent-failures`.
 - Automated quality scoring, an LLM judge that disagrees with people: use `tune-ai-judge`.
+- Grade AI checks on the person's own Claude, ChatGPT, Grok or OpenCode plan: use `grade-ai-checks`.
 - Feedback, scores, prompts or anything else: read [references/feedback-and-scores.md](references/feedback-and-scores.md), then the docs.
 
 ## Find documentation
