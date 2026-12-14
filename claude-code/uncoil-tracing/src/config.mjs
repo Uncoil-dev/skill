@@ -23,6 +23,23 @@ export function repoName(cwd) {
   }
 }
 
+/** GitHub owner/name of the repository's origin remote, or "" when it isn't on GitHub. Lets a fix link open the person's own clone. */
+export function githubRepo(cwd) {
+  for (let dir = cwd; ; dir = dirname(dir)) {
+    const config = join(dir, ".git", "config");
+    if (existsSync(config)) {
+      try {
+        const origin = /\[remote "origin"\][^[]*?url\s*=\s*(\S+)/.exec(readFileSync(config, "utf8"))?.[1] ?? "";
+        const match = /github\.com[:/]([A-Za-z0-9-]{1,39})\/([A-Za-z0-9._-]{1,100}?)(?:\.git)?\/?$/.exec(origin);
+        return match ? `${match[1]}/${match[2]}` : "";
+      } catch {
+        return "";
+      }
+    }
+    if (dirname(dir) === dir) return "";
+  }
+}
+
 function regionOfKey(key) {
   const match = /^uncoil_sk_live_(eu|us)_/.exec(key ?? "");
   return match ? match[1] : "eu";
@@ -58,6 +75,7 @@ export function loadConfig({ env = process.env, cwd = process.cwd(), home = home
     environment: env.UNCOIL_ENVIRONMENT || file.environment || undefined,
     endUserId: env.UNCOIL_USER_ID || file.user_id || undefined,
     repo: String(env.UNCOIL_REPO ?? file.repo ?? repoName(cwd)).trim(),
+    github: githubRepo(cwd),
     tags: Array.isArray(tags) ? tags.map((t) => String(t).trim()).filter(Boolean) : [],
     // Prompts, answers and tool text are only sent when this is "full"; otherwise only their length is.
     content: String(env.UNCOIL_CLAUDE_CODE_CONTENT ?? file.content ?? "redacted").trim() === "full" ? "full" : "redacted",

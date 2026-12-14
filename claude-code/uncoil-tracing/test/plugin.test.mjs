@@ -90,6 +90,20 @@ test("config reads ~/.claude/uncoil.json settings, lets env win and takes the re
   assert.equal(loadConfig({ env, cwd, home }).stateDir, join(home, ".claude", "uncoil-state"));
 });
 
+test("tags spans with the GitHub owner/name from the origin remote so a fix opens in the right clone", () => {
+  const root = mkdtempSync(join(tmpdir(), "web-"));
+  mkdirSync(join(root, ".git"));
+  const home = mkdtempSync(join(tmpdir(), "home-"));
+  writeFileSync(join(root, ".git", "config"), '[remote "origin"]\n\turl = git@github.com:Acme/support-bot.git\n');
+  assert.equal(loadConfig({ env: {}, cwd: root, home }).github, "Acme/support-bot");
+  writeFileSync(join(root, ".git", "config"), '[remote "origin"]\n\turl = https://token@github.com/acme/web\n');
+  assert.equal(loadConfig({ env: {}, cwd: root, home }).github, "acme/web");
+  writeFileSync(join(root, ".git", "config"), '[remote "origin"]\n\turl = https://gitlab.com/acme/web.git\n');
+  assert.equal(loadConfig({ env: {}, cwd: root, home }).github, "");
+  const session = parseTranscript(readFileSync(fixture, "utf8"));
+  assert.ok(turnSpans(session, session.turns[0], { ...base, github: "acme/web" }).every((span) => span.tags.includes("github:acme/web")));
+});
+
 test("tags spans with the repo folder so spend can be split by repo", () => {
   const root = mkdtempSync(join(tmpdir(), "shop-api-"));
   mkdirSync(join(root, ".git"));

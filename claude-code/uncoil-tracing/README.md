@@ -1,6 +1,6 @@
 # Uncoil tracing for Claude Code
 
-Sends each finished Claude Code turn to your Uncoil project as one run: every model call with its model, tokens and timing, and every tool call with its name, timing and whether it failed. Prompts, answers and tool text stay on your machine unless you turn on full content; a failed step sends only its first error line, cleaned. Turns from one session group into one conversation, and runs carry a `claude-code` tag.
+Sends each finished Claude Code turn to your Uncoil project as one run: every model call with its model, tokens and timing, and every tool call with its name, timing and whether it failed. Prompts, answers and tool text stay on your machine unless you turn on full content; a failed step sends only its first error line, cleaned. Turns from one session group into one conversation, and runs carry a `claude-code` tag. When the repository's origin is on GitHub, runs also carry a `github:owner/name` tag, so the "Fix with Claude Code" button in Uncoil opens your own clone of that repository.
 
 It has no dependencies and never blocks Claude Code. If Uncoil cannot be reached, the turn is sent after the next one.
 
