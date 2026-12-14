@@ -37,17 +37,20 @@ export function shown(value, config, max = config.maxChars) {
 }
 
 /**
- * What a hidden failed step may say: the program a shell step ran (first word, never its arguments),
+ * What a hidden failed step may say: the program a shell step ran last (its first word, never its arguments),
  * its exit code, or that permissions blocked it. No error text, which can hold code or secrets.
  */
+const WRAPPERS = new Set(["timeout", "time", "sudo", "env", "nice", "nohup", "exec"]);
+
 export function failureSummary(tool) {
   const output = typeof tool.output === "string" ? tool.output : "";
   const command = tool.name === "Bash" && typeof tool.input?.command === "string" ? tool.input.command : "";
   const program = command
     .split(/&&|\|\||[;|\n]/)
-    .map((part) => part.trim().split(/\s+/).filter((word) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(word))[0] ?? "")
+    // The shell reports the exit code of the last command that ran, so name the last one; wrappers such as timeout are skipped.
+    .map((part) => part.trim().split(/\s+/).filter((word) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(word) && !WRAPPERS.has(word) && !/^-|^\d+[smhd]?$/.test(word))[0] ?? "")
     .map((word) => word.split(/[\\/]/).pop())
-    .find((word) => word && word !== "cd" && /^[A-Za-z0-9._+-]{1,40}$/.test(word));
+    .findLast((word) => word && word !== "cd" && /^[A-Za-z0-9._+-]{1,40}$/.test(word));
   const subject = program ?? tool.name;
   if (/^Permission\b[^\n]*\bdenied\b/i.test(output)) return `${subject} was not allowed to run`;
   const exit = /^Exit code (\d{1,3})\b/.exec(output);

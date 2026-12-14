@@ -123,7 +123,8 @@ test("sends no prompt, answer or tool text unless full content is turned on", ()
 test("a hidden failed step still says which program failed and how, but no error text", () => {
   const failure = (name, input, output) => ({ calls: [{ id: "c1", model: "m", toolIds: ["t1"], text: "" }], tools: [{ id: "t1", callId: "c1", name, input, output, error: true }], prompt: "p", answer: "" });
   const message = (name, input, output) => turnSpans({ sessionId: "s" }, failure(name, input, output), { ...base, content: "redacted" })[1].errorMessage;
-  assert.equal(message("Bash", { command: "cd /repo && FOO=1 npx tsc --noEmit | tail -3" }, "Exit code 2\nsrc/a.ts: secret path"), "npx exited with code 2");
+  assert.equal(message("Bash", { command: "cd /repo && FOO=1 npx tsc --noEmit" }, "Exit code 2\nsrc/a.ts: secret path"), "npx exited with code 2");
+  assert.equal(message("Bash", { command: "date; timeout 180 claude -p hi; ls ~/.cache" }, "Exit code 2"), "ls exited with code 2", "the shell reports the last command's exit code");
   assert.equal(message("Bash", { command: "git push" }, "Permission for this action was denied by the classifier"), "git was not allowed to run");
   assert.equal(message("Read", { file_path: "/x" }, "File does not exist."), "Read returned an error");
 });
