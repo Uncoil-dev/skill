@@ -1,6 +1,6 @@
 {
   "name": "@uncoil.dev/claude-code-tracing",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Send Claude Code sessions to Uncoil as traces.",
   "license": "MIT",
   "type": "module",

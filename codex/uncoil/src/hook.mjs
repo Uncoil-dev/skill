@@ -8,13 +8,22 @@ function stateFile(config, transcriptPath) {
   return join(config.stateDir, `${id(transcriptPath)}.json`);
 }
 
+/** Finished turns, spans already accepted from unfinished ones, and when a rate limit ends. */
 function readState(file) {
   try {
-    return new Set(JSON.parse(readFileSync(file, "utf8")));
+    const raw = JSON.parse(readFileSync(file, "utf8"));
+    // Older versions saved only the list of finished turns.
+    if (Array.isArray(raw)) return { turns: new Set(raw), spans: new Set(), pausedUntil: 0 };
+    return { turns: new Set(raw.turns ?? []), spans: new Set(raw.spans ?? []), pausedUntil: Number(raw.pausedUntil) || 0 };
   } catch {
-    return new Set();
+    return { turns: new Set(), spans: new Set(), pausedUntil: 0 };
   }
 }
+
+// A few spans in flight at once: fast enough for a long turn, gentle on the plan's per-minute limit.
+const IN_FLIGHT = 4;
+// Hooks are stopped after 30 seconds, so sending stops in time to save what got through.
+const TIME_BUDGET_MS = 20_000;
 
 /** Sends every finished turn that has not been sent yet. Never throws. */
 export async function run(input, config = loadConfig(), deps = {}) {
@@ -31,21 +40,41 @@ export async function run(input, config = loadConfig(), deps = {}) {
   }
 
   const file = stateFile(config, input.transcript_path);
-  const sent = readState(file);
+  const state = readState(file);
+  const now = deps.now ?? Date.now;
+  if (state.pausedUntil > now()) return log("Uncoil asked to wait after a rate limit; sending after the next turn");
+  state.pausedUntil = 0;
+  const deadline = now() + (deps.timeBudgetMs ?? TIME_BUDGET_MS);
+
   for (const turn of session.turns) {
-    if (!turn.done || sent.has(turn.id)) continue;
-    const results = await Promise.all(turnSpans(session, turn, config).map((span) => postSpan(config, span, deps)));
-    if (results.every(Boolean)) {
-      sent.add(turn.id);
-      try {
-        mkdirSync(config.stateDir, { recursive: true });
-        writeFileSync(file, JSON.stringify([...sent]));
-      } catch (error) {
-        log("cannot save state:", error.message);
+    if (!turn.done || state.turns.has(turn.id)) continue;
+    const spans = turnSpans(session, turn, config);
+    const queue = spans.filter((span) => !state.spans.has(span.spanId));
+    let failed = false;
+    const worker = async () => {
+      while (queue.length && !state.pausedUntil && now() < deadline) {
+        const span = queue.shift();
+        const result = await postSpan(config, span, deps);
+        if (result === "sent") state.spans.add(span.spanId);
+        else if (result?.retryAfter) state.pausedUntil = now() + result.retryAfter * 1000;
+        else failed = true;
       }
+    };
+    await Promise.all(Array.from({ length: IN_FLIGHT }, worker));
+    if (spans.every((span) => state.spans.has(span.spanId))) {
+      state.turns.add(turn.id);
+      for (const span of spans) state.spans.delete(span.spanId);
     } else {
-      log(`turn ${turn.id} was not fully accepted; it will be retried after the next turn`);
+      log(`turn ${turn.id} was not fully accepted${failed ? "" : " yet"}; the rest is sent after the next turn`);
     }
+    if (state.pausedUntil || now() >= deadline) break;
+  }
+
+  try {
+    mkdirSync(config.stateDir, { recursive: true });
+    writeFileSync(file, JSON.stringify({ turns: [...state.turns], spans: [...state.spans], pausedUntil: state.pausedUntil }));
+  } catch (error) {
+    log("cannot save state:", error.message);
   }
 }
 

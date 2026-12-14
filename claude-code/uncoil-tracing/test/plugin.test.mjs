@@ -190,3 +190,41 @@ test("reads the key from the shared ~/.uncoil/.env that one sign-in writes for e
   assert.equal(config.host, "https://us.cloud.uncoil.dev");
   assert.equal(loadConfig({ env: { UNCOIL_API_KEY: "uncoil_sk_live_eu_env" }, cwd: home, home }).apiKey, "uncoil_sk_live_eu_env", "the environment still wins");
 });
+
+test("a rate limit stops sending until Uncoil's wait is over, then only the unsent spans go", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "uncoil-"));
+  let clock = 1_000_000;
+  let refuse = true;
+  const sent = [];
+  const fetchImpl = async (url, init) => {
+    const span = JSON.parse(init.body);
+    if (refuse && sent.length >= 2) return { ok: false, status: 429, headers: new Headers({ "retry-after": "30" }) };
+    sent.push(span.spanId);
+    return { ok: true, status: 202 };
+  };
+  const config = { ...base, stateDir: dir };
+  const deps = { fetchImpl, now: () => clock };
+  await run({ transcript_path: fixture, hook_event_name: "Stop" }, config, deps);
+  assert.equal(sent.length, 2);
+  refuse = false;
+  clock += 10_000;
+  await run({ transcript_path: fixture, hook_event_name: "Stop" }, config, deps);
+  assert.equal(sent.length, 2, "nothing is sent while Uncoil asked to wait");
+  clock += 30_000;
+  await run({ transcript_path: fixture, hook_event_name: "Stop" }, config, deps);
+  assert.equal(sent.length, 6);
+  assert.equal(new Set(sent).size, 6, "no span is sent twice");
+});
+
+test("reads the turn list that older versions saved", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "uncoil-"));
+  let count = 0;
+  const fetchImpl = async () => { count++; return { ok: true, status: 202 }; };
+  const config = { ...base, stateDir: dir };
+  await run({ transcript_path: fixture, hook_event_name: "Stop" }, config, { fetchImpl });
+  const [file] = (await import("node:fs")).readdirSync(dir);
+  const saved = JSON.parse(readFileSync(join(dir, file), "utf8"));
+  writeFileSync(join(dir, file), JSON.stringify(saved.turns));
+  await run({ transcript_path: fixture, hook_event_name: "Stop" }, config, { fetchImpl });
+  assert.equal(count, 6);
+});
