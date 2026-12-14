@@ -40,7 +40,7 @@ Traces carry the `opencode` tag. Replies are sent when a session goes idle. The 
 
 ## What gets sent
 
-By default prompts, answers, tool input and tool output are replaced with `[hidden: N characters]`; the model, tokens, cost, timing, tool names and errors are still sent. With `content` set to `full`, the text is sent too, cut to `maxChars`, after API keys, tokens, `PASSWORD=`/`SECRET=`-style values, passwords in connection strings and private keys are replaced with `[secret]`. Uncoil also masks emails, phone numbers and card numbers on arrival. This catches common patterns, not every secret, so leave full content off for work you do not want stored.
+By default prompts, answers, tool input and tool output are replaced with `[hidden: N characters]`; the model, tokens, cost, timing and tool names are still sent, and a failed tool sends the first line of its error, cut to 200 characters, with keys, tokens, passwords, emails and your home folder masked. With `content` set to `full`, the text is sent too, cut to `maxChars`, after API keys, tokens, `PASSWORD=`/`SECRET=`-style values, passwords in connection strings and private keys are replaced with `[secret]`. Uncoil also masks emails, phone numbers and card numbers on arrival. This catches common patterns, not every secret, so leave full content off for work you do not want stored.
 
 ## Data
 
