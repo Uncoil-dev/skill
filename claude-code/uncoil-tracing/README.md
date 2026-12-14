@@ -41,7 +41,7 @@ Settings come from `~/.claude/uncoil.json`, then `<project>/.claude/uncoil.json`
 
 ## What gets sent
 
-By default only the shape of each turn is sent: model, tokens, cache split, timing, tool names, which tools failed, the session id, tags and the repo folder name. Prompts, answers, tool input, tool output and error text are replaced with `[hidden: N characters]`.
+By default only the shape of each turn is sent: model, tokens, cache split, timing, tool names, which tools failed, the session id, tags and the repo folder name. Prompts, answers, tool input, tool output and error text are replaced with `[hidden: N characters]`. A failed step still says what failed without its text: the last program a shell step ran (its name only) and its exit code, for example `npx exited with code 2`, or that permissions blocked it.
 
 With `content` set to `full`, that text is sent too, cut to `max_chars`. Before it leaves your machine, API keys, tokens, `PASSWORD=`/`SECRET=`-style values, passwords in connection strings and private keys are replaced with `[secret]`. Uncoil also masks emails, phone numbers and card numbers on arrival. This catches common patterns, not every secret, so leave full content off for work you do not want stored.
 

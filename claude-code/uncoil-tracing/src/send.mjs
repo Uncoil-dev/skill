@@ -36,6 +36,28 @@ export function shown(value, config, max = config.maxChars) {
   return text.length > max ? `${cleaned.slice(0, max)}\n[cut: ${text.length - max} more characters]` : cleaned;
 }
 
+/**
+ * What a hidden failed step may say: the program a shell step ran last (its first word, never its arguments),
+ * its exit code, or that permissions blocked it. No error text, which can hold code or secrets.
+ */
+const WRAPPERS = new Set(["timeout", "time", "sudo", "env", "nice", "nohup", "exec"]);
+
+export function failureSummary(tool) {
+  const output = typeof tool.output === "string" ? tool.output : "";
+  const command = tool.name === "Bash" && typeof tool.input?.command === "string" ? tool.input.command : "";
+  const program = command
+    .split(/&&|\|\||[;|\n]/)
+    // The shell reports the exit code of the last command that ran, so name the last one; wrappers such as timeout are skipped.
+    .map((part) => part.trim().split(/\s+/).filter((word) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(word) && !WRAPPERS.has(word) && !/^-|^\d+[smhd]?$/.test(word))[0] ?? "")
+    .map((word) => word.split(/[\\/]/).pop())
+    .findLast((word) => word && word !== "cd" && /^[A-Za-z0-9._+-]{1,40}$/.test(word));
+  const subject = program ?? tool.name;
+  if (/^Permission\b[^\n]*\bdenied\b/i.test(output)) return `${subject} was not allowed to run`;
+  const exit = /^Exit code (\d{1,3})\b/.exec(output);
+  if (program) return exit ? `${program} exited with code ${exit[1]}` : `${program} failed`;
+  return `${tool.name} returned an error`;
+}
+
 const sleep = (time) => new Promise((resolve) => setTimeout(resolve, time));
 
 /**
@@ -100,7 +122,7 @@ export function turnSpans(session, turn, config) {
       latencyMs: Math.max(0, (tool.endedAt ?? 0) - (tool.startedAt ?? 0)),
       input: shown(tool.input, config) ?? "",
       output: shown(tool.output, config) ?? (tool.error ? "" : "(no output)"),
-      ...(tool.error ? { errorType: "tool_error", errorMessage: (config.content === "full" && shown(tool.output, config, 500)) || "tool returned an error" } : {}),
+      ...(tool.error ? { errorType: "tool_error", errorMessage: (config.content === "full" && shown(tool.output, config, 500)) || failureSummary(tool) } : {}),
     });
   }
   spans.push({
