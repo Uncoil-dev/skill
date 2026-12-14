@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { UncoilPlugin, buildSpans, flushSession, loadConfig, scrub } from "../uncoil.js";
+import { UncoilPlugin, buildSpans, errorLine, flushSession, loadConfig, scrub } from "../uncoil.js";
 
 const config = (extra = {}) => ({ apiKey: "uncoil_sk_live_k", host: "https://eu.cloud.uncoil.dev", enabled: true, content: "full", tags: ["app"], maxChars: 50, stateFile: join(mkdtempSync(join(tmpdir(), "oc-")), "state.json"), ...extra });
 
@@ -64,10 +64,11 @@ test("sends no prompt, answer or tool text unless full content is turned on", ()
   assert.equal(loadConfig({ env: { UNCOIL_OPENCODE_CONTENT: "full" }, home }).content, "full");
   const [run] = buildSpans("s1", messages, config({ content: "redacted" }));
   const sent = JSON.stringify(run.spans);
-  for (const text of ["fix the bug", "no such file", "a.txt", "Done.", "ls"]) assert.ok(!sent.includes(text), text);
+  for (const text of ["fix the bug", "a.txt", "Done.", "ls"]) assert.ok(!sent.includes(text), text);
   assert.equal(run.spans[0].input, "[hidden: 11 characters]");
   assert.equal(run.spans[1].toolName, "bash");
-  assert.equal(run.spans[2].errorMessage, "[hidden: 12 characters]");
+  assert.equal(run.spans[2].errorMessage, "no such file", "a failed step keeps its first error line so it can be fixed");
+  assert.equal(errorLine("open /home/kris/app/x for dev@acme.io: sk-proj-abcdefghijklmnop1234\nmore"), "open ~/app/x for [email]: [secret]");
   assert.equal(run.spans[2].errorType, "tool_error");
   assert.deepEqual([run.spans[0].modelId, run.spans[0].inputTokens], ["claude-x", 10]);
 });

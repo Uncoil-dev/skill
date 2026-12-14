@@ -37,8 +37,25 @@ export function shown(value, config, max = config.maxChars) {
 }
 
 /**
- * What a hidden failed step may say: the program a shell step ran last (its first word, never its arguments),
- * its exit code, or that permissions blocked it. No error text, which can hold code or secrets.
+ * The first line of a failure's output that says what went wrong, cleaned so it can be sent even when text is hidden:
+ * secrets become [secret], emails [email], and the home folder ~. Without it a failed step can't be fixed from Uncoil.
+ */
+export function errorLine(output) {
+  if (typeof output !== "string") return undefined;
+  const line = output
+    .split("\n")
+    .map((part) => part.trim())
+    .find((part) => part && !/^Exit code \d+$/.test(part));
+  if (!line) return undefined;
+  const cleaned = scrub(line.slice(0, 400))
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[email]")
+    .replace(/(?:\/(?:home|Users)\/[^/\s'"]+|[A-Za-z]:\\Users\\[^\\\s'"]+)/g, "~");
+  return cleaned.length > 200 ? `${cleaned.slice(0, 200)}...` : cleaned;
+}
+
+/**
+ * What a hidden failed step says: the program a shell step ran last (its first word), its exit code or that
+ * permissions blocked it, then the cleaned first error line from errorLine.
  */
 const WRAPPERS = new Set(["timeout", "time", "sudo", "env", "nice", "nohup", "exec"]);
 
@@ -54,8 +71,9 @@ export function failureSummary(tool) {
   const subject = program ?? tool.name;
   if (/^Permission\b[^\n]*\bdenied\b/i.test(output)) return `${subject} was not allowed to run`;
   const exit = /^Exit code (\d{1,3})\b/.exec(output);
-  if (program) return exit ? `${program} exited with code ${exit[1]}` : `${program} failed`;
-  return `${tool.name} returned an error`;
+  const head = program ? (exit ? `${program} exited with code ${exit[1]}` : `${program} failed`) : `${tool.name} returned an error`;
+  const line = errorLine(output);
+  return line ? `${head}: ${line}` : head;
 }
 
 const sleep = (time) => new Promise((resolve) => setTimeout(resolve, time));
@@ -91,7 +109,7 @@ export async function postSpan(config, span, { fetchImpl = fetch, retries = 2 } 
 /** Spans for one finished turn: one per model call, one per tool call, and a run end. Every span of a turn shares one run id. */
 export function turnSpans(session, turn, config) {
   const runId = id(session.sessionId, turn.id);
-  const common = { runId, sessionId: session.sessionId, environment: config.environment, endUserId: config.endUserId, tags: ["claude-code", ...(config.repo ? [`repo:${config.repo}`] : []), ...config.tags], traceName: "Claude Code turn" };
+  const common = { runId, sessionId: session.sessionId, environment: config.environment, endUserId: config.endUserId, tags: ["claude-code", ...(config.repo ? [`repo:${config.repo}`] : []), ...(config.github ? [`github:${config.github}`] : []), ...config.tags], traceName: "Claude Code turn" };
   const prompt = shown(turn.prompt, config) ?? "";
   const answer = shown(turn.answer, config) ?? "";
   const iso = (time) => new Date(time ?? turn.startedAt ?? Date.now()).toISOString();

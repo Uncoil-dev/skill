@@ -77,6 +77,16 @@ export function shown(value, config, max = config.maxChars) {
   return text.length > max ? `${cleaned.slice(0, max)}\n[cut: ${text.length - max} more characters]` : cleaned;
 }
 
+/** The first line of an error, cleaned so it can be sent even when text is hidden: secrets, emails and the home folder are masked. */
+export function errorLine(value) {
+  const line = String(value ?? "").split("\n").map((part) => part.trim()).find(Boolean);
+  if (!line) return undefined;
+  const cleaned = scrub(line.slice(0, 400))
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[email]")
+    .replace(/(?:\/(?:home|Users)\/[^/\s'"]+|[A-Za-z]:\\Users\\[^\\\s'"]+)/g, "~");
+  return cleaned.length > 200 ? `${cleaned.slice(0, 200)}...` : cleaned;
+}
+
 const iso = (time) => new Date(typeof time === "number" ? time : Date.now()).toISOString();
 const textOf = (parts = []) => parts.filter((p) => p.type === "text" && !p.synthetic).map((p) => p.text).join("\n");
 
@@ -134,7 +144,7 @@ export function buildSpans(sessionID, messages, config) {
           latencyMs: Math.max(0, (part.state.time?.end ?? 0) - (part.state.time?.start ?? 0)),
           input: shown(part.state.input, config) ?? "",
           output: shown(failedTool ? part.state.error : part.state.output, config) ?? "",
-          ...(failedTool ? { errorType: "tool_error", errorMessage: shown(String(part.state.error ?? "failed"), config) } : {}),
+          ...(failedTool ? { errorType: "tool_error", errorMessage: (config.content === "full" ? shown(String(part.state.error ?? "failed"), config) : errorLine(part.state.error)) ?? "failed" } : {}),
         });
       }
     }

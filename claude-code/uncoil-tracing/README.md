@@ -1,6 +1,6 @@
 # Uncoil tracing for Claude Code
 
-Sends each finished Claude Code turn to your Uncoil project as one run: every model call with its model, tokens and timing, and every tool call with its name, timing and whether it failed. Prompts, answers and tool text stay on your machine unless you turn on full content. Turns from one session group into one conversation, and runs carry a `claude-code` tag.
+Sends each finished Claude Code turn to your Uncoil project as one run: every model call with its model, tokens and timing, and every tool call with its name, timing and whether it failed. Prompts, answers and tool text stay on your machine unless you turn on full content; a failed step sends only its first error line, cleaned. Turns from one session group into one conversation, and runs carry a `claude-code` tag. When the repository's origin is on GitHub, runs also carry a `github:owner/name` tag, so the "Fix with Claude Code" button in Uncoil opens your own clone of that repository.
 
 It has no dependencies and never blocks Claude Code. If Uncoil cannot be reached, the turn is sent after the next one.
 
@@ -41,7 +41,7 @@ Settings come from `~/.claude/uncoil.json`, then `<project>/.claude/uncoil.json`
 
 ## What gets sent
 
-By default only the shape of each turn is sent: model, tokens, cache split, timing, tool names, which tools failed, the session id, tags and the repo folder name. Prompts, answers, tool input, tool output and error text are replaced with `[hidden: N characters]`. A failed step still says what failed without its text: the last program a shell step ran (its name only) and its exit code, for example `npx exited with code 2`, or that permissions blocked it.
+By default only the shape of each turn is sent: model, tokens, cache split, timing, tool names, which tools failed, the session id, tags and the repo folder name. Prompts, answers, tool input and tool output are replaced with `[hidden: N characters]`. A failed step still says what failed, so you can fix it from Uncoil: the last program a shell step ran (its name only), its exit code, and the first line of its error, for example `ls exited with code 2: ls: cannot access '~/repo/src/app': No such file or directory`. That one line is cut to 200 characters, and keys, tokens, passwords, emails and your home folder are masked before it leaves your machine.
 
 With `content` set to `full`, that text is sent too, cut to `max_chars`. Before it leaves your machine, API keys, tokens, `PASSWORD=`/`SECRET=`-style values, passwords in connection strings and private keys are replaced with `[secret]`. Uncoil also masks emails, phone numbers and card numbers on arrival. This catches common patterns, not every secret, so leave full content off for work you do not want stored.
 

@@ -90,6 +90,20 @@ test("config reads ~/.claude/uncoil.json settings, lets env win and takes the re
   assert.equal(loadConfig({ env, cwd, home }).stateDir, join(home, ".claude", "uncoil-state"));
 });
 
+test("tags spans with the GitHub owner/name from the origin remote so a fix opens in the right clone", () => {
+  const root = mkdtempSync(join(tmpdir(), "web-"));
+  mkdirSync(join(root, ".git"));
+  const home = mkdtempSync(join(tmpdir(), "home-"));
+  writeFileSync(join(root, ".git", "config"), '[remote "origin"]\n\turl = git@github.com:Acme/support-bot.git\n');
+  assert.equal(loadConfig({ env: {}, cwd: root, home }).github, "Acme/support-bot");
+  writeFileSync(join(root, ".git", "config"), '[remote "origin"]\n\turl = https://token@github.com/acme/web\n');
+  assert.equal(loadConfig({ env: {}, cwd: root, home }).github, "acme/web");
+  writeFileSync(join(root, ".git", "config"), '[remote "origin"]\n\turl = https://gitlab.com/acme/web.git\n');
+  assert.equal(loadConfig({ env: {}, cwd: root, home }).github, "");
+  const session = parseTranscript(readFileSync(fixture, "utf8"));
+  assert.ok(turnSpans(session, session.turns[0], { ...base, github: "acme/web" }).every((span) => span.tags.includes("github:acme/web")));
+});
+
 test("tags spans with the repo folder so spend can be split by repo", () => {
   const root = mkdtempSync(join(tmpdir(), "shop-api-"));
   mkdirSync(join(root, ".git"));
@@ -113,20 +127,26 @@ test("sends no prompt, answer or tool text unless full content is turned on", ()
   const session = parseTranscript(readFileSync(fixture, "utf8"));
   const spans = turnSpans(session, session.turns[0], { ...base, content: "redacted" });
   const sent = JSON.stringify(spans);
-  for (const text of ["Fix the failing test", "Fixed the import.", "npm test", "1 test failed"]) assert.ok(!sent.includes(text), text);
+  for (const text of ["Fix the failing test", "Fixed the import.", "npm test"]) assert.ok(!sent.includes(text), text);
   assert.equal(spans.at(-1).input, "[hidden: 20 characters]");
   assert.equal(spans[2].toolName, "Bash");
-  assert.equal(spans[2].errorMessage, "npm failed");
+  assert.match(spans[2].errorMessage, /^npm failed: /, "a failed step keeps its first error line so it can be fixed");
   assert.deepEqual([spans[0].modelId, spans[0].inputTokens], [session.turns[0].calls[0].model, 115]);
 });
 
-test("a hidden failed step still says which program failed and how, but no error text", () => {
+test("a hidden failed step says which program failed, how, and its cleaned first error line", () => {
   const failure = (name, input, output) => ({ calls: [{ id: "c1", model: "m", toolIds: ["t1"], text: "" }], tools: [{ id: "t1", callId: "c1", name, input, output, error: true }], prompt: "p", answer: "" });
   const message = (name, input, output) => turnSpans({ sessionId: "s" }, failure(name, input, output), { ...base, content: "redacted" })[1].errorMessage;
-  assert.equal(message("Bash", { command: "cd /repo && FOO=1 npx tsc --noEmit" }, "Exit code 2\nsrc/a.ts: secret path"), "npx exited with code 2");
+  assert.equal(message("Bash", { command: "cd /repo && FOO=1 npx tsc --noEmit" }, "Exit code 2\nsrc/a.ts(3,1): error TS2304"), "npx exited with code 2: src/a.ts(3,1): error TS2304");
   assert.equal(message("Bash", { command: "date; timeout 180 claude -p hi; ls ~/.cache" }, "Exit code 2"), "ls exited with code 2", "the shell reports the last command's exit code");
   assert.equal(message("Bash", { command: "git push" }, "Permission for this action was denied by the classifier"), "git was not allowed to run");
-  assert.equal(message("Read", { file_path: "/x" }, "File does not exist."), "Read returned an error");
+  assert.equal(message("Read", { file_path: "/x" }, "File does not exist."), "Read returned an error: File does not exist.");
+  assert.equal(
+    message("Bash", { command: "ls src/app" }, "Exit code 2\nls: cannot access '/home/kris/repo/src/app': No such file or directory"),
+    "ls exited with code 2: ls: cannot access '~/repo/src/app': No such file or directory",
+  );
+  assert.equal(message("Bash", { command: "curl x" }, "Exit code 1\nfailed for dev@acme.io with sk-proj-abcdefghijklmnop1234"), "curl exited with code 1: failed for [email] with [secret]");
+  assert.equal(message("Bash", { command: "npm test" }, `Exit code 1\n${"x".repeat(300)}`).length, "npm exited with code 1: ".length + 203);
 });
 
 test("full content still replaces keys, tokens and passwords with [secret]", () => {
