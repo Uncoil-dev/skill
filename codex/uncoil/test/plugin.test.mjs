@@ -119,3 +119,27 @@ test("secret patterns cover JSON and quoted shell input, leave ordinary words al
   scrub("TOKEN".repeat(50000));
   assert.ok(Date.now() - started < 500, "long input stays fast");
 });
+
+test("a rate limit stops sending until Uncoil's wait is over, then only the unsent spans go", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "uncoil-"));
+  let clock = 1_000_000;
+  let refuse = true;
+  const sent = [];
+  const fetchImpl = async (url, init) => {
+    const span = JSON.parse(init.body);
+    if (refuse && sent.length >= 1) return { ok: false, status: 429, headers: new Headers({ "retry-after": "30" }) };
+    sent.push(span.spanId);
+    return { ok: true, status: 202 };
+  };
+  const deps = { fetchImpl, now: () => clock };
+  const config = { ...base, stateDir: dir };
+  await run({ transcript_path: fixture }, config, deps);
+  assert.equal(sent.length, 1);
+  refuse = false;
+  await run({ transcript_path: fixture }, config, deps);
+  assert.equal(sent.length, 1, "nothing is sent while Uncoil asked to wait");
+  clock += 30_000;
+  await run({ transcript_path: fixture }, config, deps);
+  assert.equal(sent.length, 3);
+  assert.equal(new Set(sent).size, 3, "no span is sent twice");
+});

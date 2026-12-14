@@ -38,7 +38,11 @@ export function shown(value, config, max = config.maxChars) {
 
 const sleep = (time) => new Promise((resolve) => setTimeout(resolve, time));
 
-/** Posts one span. Retries rate limits and server errors; returns true when Uncoil accepted it. */
+/**
+ * Posts one span. Retries server errors and network failures, but never a rate limit:
+ * it returns { retryAfter } then, so the caller stops sending until Uncoil is ready again.
+ * Returns "sent" when Uncoil accepted the span and "failed" when it did not.
+ */
 export async function postSpan(config, span, { fetchImpl = fetch, retries = 2 } = {}) {
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
@@ -48,14 +52,18 @@ export async function postSpan(config, span, { fetchImpl = fetch, retries = 2 } 
         body: JSON.stringify(span),
         signal: AbortSignal.timeout(8000),
       });
-      if (response.ok) return true;
-      if (response.status !== 429 && response.status < 500) return false;
+      if (response.ok) return "sent";
+      if (response.status === 429) {
+        const seconds = Number(response.headers?.get?.("retry-after"));
+        return { retryAfter: Number.isFinite(seconds) && seconds > 0 ? seconds : 60 };
+      }
+      if (response.status < 500) return "failed";
     } catch {
       // network error: try again
     }
     await sleep(300 * (attempt + 1));
   }
-  return false;
+  return "failed";
 }
 
 /** Spans for one finished turn. Every span of a turn shares one run id. */
