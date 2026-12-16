@@ -1,9 +1,10 @@
 import test from "node:test";
+import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { UncoilPlugin, buildSpans, errorLine, flushSession, loadConfig, scrub } from "../uncoil.js";
+import { buildSpans, errorLine, flushSession, loadConfig, scrub } from "../uncoil.js";
 
 const config = (extra = {}) => ({ apiKey: "uncoil_sk_live_k", host: "https://eu.cloud.uncoil.dev", enabled: true, content: "full", tags: ["app"], maxChars: 50, stateFile: join(mkdtempSync(join(tmpdir(), "oc-")), "state.json"), ...extra });
 
@@ -52,10 +53,13 @@ test("stays off without a key and honours the off switch", async () => {
   assert.equal(loadConfig({ env: {}, home }).apiKey, "");
   assert.equal(loadConfig({ env: { UNCOIL_API_KEY: "uncoil_sk_live_us_z", UNCOIL_OPENCODE_ENABLED: "false" }, home }).enabled, false);
   assert.equal(loadConfig({ env: { UNCOIL_API_KEY: "uncoil_sk_live_us_z" }, home }).host, "https://us.cloud.uncoil.dev");
-  const saved = process.env.UNCOIL_API_KEY;
-  delete process.env.UNCOIL_API_KEY;
-  assert.deepEqual(await UncoilPlugin({}, {}), {});
-  if (saved) process.env.UNCOIL_API_KEY = saved;
+  // Isolate both environment keys and saved CLI credentials from the developer's profile.
+  const plugin = new URL("../uncoil.js", import.meta.url).href;
+  execFileSync(process.execPath, ["--input-type=module", "-e", `
+    import assert from "node:assert/strict";
+    import { UncoilPlugin } from ${JSON.stringify(plugin)};
+    assert.deepEqual(await UncoilPlugin({}, {}), {});
+  `], { env: { HOME: home, USERPROFILE: home } });
 });
 
 test("sends no prompt, answer or tool text unless full content is turned on", () => {
