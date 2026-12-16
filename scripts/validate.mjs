@@ -83,7 +83,7 @@ for (const name of readdirSync(skillsDir)) {
   const file = join(skillsDir, name, "SKILL.md");
   if (!existsSync(file)) { fail(`skills/${name}: missing SKILL.md`); continue; }
   const text = readFileSync(file, "utf8");
-  const match = text.match(/^---\n([\s\S]*?)\n---\n/);
+  const match = text.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/);
   if (!match) { fail(`skills/${name}: missing frontmatter`); continue; }
   const frontmatter = match[1];
   const fieldName = frontmatter.match(/^name:\s*(.+)$/m)?.[1].trim();
