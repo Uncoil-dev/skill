@@ -12,6 +12,7 @@ jobs:
         with:
           node-version: 22
       - run: node scripts/validate.mjs
+      - run: node scripts/build-directory.mjs && git diff --exit-code directory
       - run: npx --yes @anthropic-ai/claude-code@2.1.353 plugin validate --strict .
       - run: npx --yes @anthropic-ai/claude-code@2.1.353 plugin validate --strict claude-code/uncoil-tracing
       - run: npm test
