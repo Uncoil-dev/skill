@@ -1,0 +1,35 @@
+{
+  "name": "uncoil",
+  "description": "Add Uncoil tracing to AI agents, find why runs failed, cut cost, and move over from another tracing tool. Includes the Uncoil docs and trace servers.",
+  "version": "0.2.0",
+  "author": {
+    "name": "Uncoil",
+    "url": "https://www.uncoil.dev"
+  },
+  "homepage": "https://www.uncoil.dev/docs/claude-plugin",
+  "repository": "https://github.com/Uncoil-dev/skill",
+  "license": "MIT",
+  "keywords": [
+    "uncoil",
+    "llm",
+    "agents",
+    "observability",
+    "tracing",
+    "cost",
+    "evaluation"
+  ],
+  "displayName": "Uncoil",
+  "documentationUrl": "https://www.uncoil.dev/docs/claude-plugin",
+  "supportUrl": "https://github.com/Uncoil-dev/skill/issues",
+  "privacyPolicyUrl": "https://www.uncoil.dev/privacy",
+  "termsOfServiceUrl": "https://www.uncoil.dev/terms",
+  "icon": "./.claude-plugin/icon.png",
+  "userConfig": {
+    "uncoil_api_key": {
+      "type": "string",
+      "title": "Uncoil project key",
+      "description": "Lets Claude read failed runs from your Uncoil project. Leave empty to use the skills and docs only.",
+      "sensitive": true
+    }
+  }
+}
