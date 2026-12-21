@@ -43,7 +43,7 @@ Skills teach Claude Code (and other agents that read the Agent Skills format) ho
 | [`grade-ai-checks`](skills/grade-ai-checks/SKILL.md) | Grades the project's AI checks with your own agent, on your own model plan. |
 | [`add-quality-checks-to-ci`](skills/add-quality-checks-to-ci/SKILL.md) | Runs quality checks on every pull request and fails the build when quality drops. |
 
-The plugin also registers the read-only Uncoil docs server (`https://www.uncoil.dev/api/docs/mcp`), so Claude can search and read the documentation. It also registers the read-only trace server (`https://www.uncoil.dev/api/mcp`), which reads the project key from the `UNCOIL_API_KEY` environment variable and lets Claude list and read failed runs.
+The plugin also registers the read-only Uncoil docs server (`https://www.uncoil.dev/api/docs/mcp`), so Claude can search and read the documentation. It also registers the trace server (`https://www.uncoil.dev/api/mcp`), which reads the project key from the `UNCOIL_API_KEY` environment variable. Claude can list and read runs and AI checks through it, and `save_ai_check_grade` saves a grade you ask for.
 
 ## Install
 
@@ -123,7 +123,7 @@ Restart OpenCode. Full settings are in [`opencode/README.md`](opencode/README.md
 
 ## Antigravity plugin
 
-The same skills, plus the read-only Uncoil docs server and trace server. The plugin manifest is `.antigravity-plugin/plugin.json` and the servers are in `mcp_config.json`. Install it from a clone:
+The same skills, plus the read-only Uncoil docs server and the trace server. The plugin manifest is `.antigravity-plugin/plugin.json` and the servers are in `mcp_config.json`. Install it from a clone:
 
 ```bash
 git clone https://github.com/Uncoil-dev/skill uncoil-skill

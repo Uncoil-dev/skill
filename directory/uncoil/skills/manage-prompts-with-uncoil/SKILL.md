@@ -14,7 +14,7 @@ Start with the `uncoil` skill rules. Fetch `https://www.uncoil.dev/docs/prompts.
 
 - Does: store versions, labels per environment, `{{variables}}`, text or chat type, an optional model per version. Resolves a labeled version by name with the project API key.
 - Does: show, in the dashboard prompt pages, which runs used which version when the call records the version id.
-- Does not: write prompt text into your source for you, or run your tests. The dashboard (the prompt management page) is where versions are created and labels are moved. The API key only reads.
+- Does not: write prompt text into your source for you, or run your tests. The dashboard (the prompt management page) is where versions are created and labels are moved. The API key reads prompts.
 
 ## 1. Find the prompts
 
