@@ -15,5 +15,6 @@
       "source": "./claude-code/uncoil-tracing",
       "description": "Send every Claude Code turn to Uncoil as a trace: model calls, tool calls, errors, token use and the answer."
     }
-  ]
+  ],
+  "description": "Uncoil plugins for Claude Code: skills and servers for tracing AI agents, and a tracer for your own Claude Code sessions."
 }
