@@ -47,12 +47,22 @@ The plugin also registers the read-only Uncoil docs server (`https://www.uncoil.
 
 ## Install
 
-In Claude Code:
+In Claude Code (v2.1.292 or later), one command from your shell adds the marketplace and installs the plugin:
+
+```bash
+claude plugin install uncoil --marketplace Uncoil-dev/skill
+```
+
+Or step by step, in a shell or inside a session:
 
 ```
 /plugin marketplace add Uncoil-dev/skill
 /plugin install uncoil@uncoil
 ```
+
+Then start Claude Code in your agent's project and ask: "Add Uncoil tracing to this project." The `instrument-with-uncoil` skill installs the SDK, opens a browser sign-in and checks that a first trace arrives. Check the install with `claude plugin details uncoil`.
+
+The trace server (`uncoil-traces`) reads the project key from `UNCOIL_API_KEY`. Until that variable is set in the shell that starts Claude Code, `/mcp` shows the server as failed with a 401. The docs server and all skills work without it.
 
 In Cursor, open Customize in the sidebar, find the Uncoil plugin and select Install. Until the listing is live, add this repository as a team marketplace (Dashboard, Plugins & MCPs, Import from Repo), or copy the bundle to `~/.cursor/plugins/local/uncoil` and reload the window:
 

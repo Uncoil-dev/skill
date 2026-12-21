@@ -1,10 +1,27 @@
 {
   "name": "uncoil",
-  "description": "Skills for adding Uncoil tracing to AI agents, debugging missing or wrong traces, recording feedback and scores, and moving over from another tracing tool.",
-  "version": "0.1.0",
-  "author": { "name": "Uncoil", "url": "https://www.uncoil.dev" },
+  "description": "Add Uncoil tracing to AI agents, find why runs failed, cut cost, and move over from another tracing tool. Includes the Uncoil docs and trace servers.",
+  "version": "0.2.0",
+  "author": {
+    "name": "Uncoil",
+    "url": "https://www.uncoil.dev"
+  },
   "homepage": "https://www.uncoil.dev/docs/claude-plugin",
   "repository": "https://github.com/Uncoil-dev/skill",
   "license": "MIT",
-  "keywords": ["uncoil", "llm", "agents", "observability", "tracing", "cost", "evaluation"]
+  "keywords": [
+    "uncoil",
+    "llm",
+    "agents",
+    "observability",
+    "tracing",
+    "cost",
+    "evaluation"
+  ],
+  "displayName": "Uncoil",
+  "documentationUrl": "https://www.uncoil.dev/docs/claude-plugin",
+  "supportUrl": "https://github.com/Uncoil-dev/skill/issues",
+  "privacyPolicyUrl": "https://www.uncoil.dev/privacy",
+  "termsOfServiceUrl": "https://www.uncoil.dev/terms",
+  "icon": "./assets/uncoil-logo.png"
 }
