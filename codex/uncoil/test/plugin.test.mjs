@@ -110,6 +110,22 @@ test("reads exit codes from versions that log no result event, and never from th
   assert.deepEqual(turns[0].tools.map((tool) => tool.error), ["exit code 3", undefined, "exit code 5", undefined, "exit code 2", "failed"], "a failure belongs to the step that started the command");
 });
 
+test("marks a patch that does not apply and a tool that does not exist, without the file path", () => {
+  const line = (type, payload) => JSON.stringify({ timestamp: "2026-06-03T10:00:00.000Z", type, payload });
+  const call = (id, name, output) => [line("response_item", { type: "custom_tool_call", name, call_id: id, input: "x" }), line("response_item", { type: "custom_tool_call_output", call_id: id, output })];
+  const refused = "apply_patch verification failed: Failed to read file to update /home/dev/SECRETPATH.txt: No such file or directory (os error 2)";
+  const session = parseTranscript([
+    line("session_meta", { id: "s" }),
+    line("event_msg", { type: "task_started", turn_id: "t" }),
+    ...call("a", "apply_patch", refused),
+    ...call("b", "find_order", refused),
+    ...call("c", "nosuch", "unsupported custom tool call: nosuch"),
+    ...call("d", "apply_patch", "Exit code: 0\nWall time: 0 seconds\nOutput:\nSuccess."),
+  ].join("\n"));
+  assert.deepEqual(session.turns[0].tools.map((tool) => tool.error), ["failed", undefined, "failed", undefined]);
+  assert.ok(!JSON.stringify(turnSpans(session, session.turns[0], { ...base, content: "redacted" })).includes("SECRETPATH"));
+});
+
 test("the answer is the last message of the turn", () => {
   const line = (type, payload) => JSON.stringify({ timestamp: "2026-06-03T10:00:00.000Z", type, payload });
   const says = (text) => line("response_item", { type: "message", role: "assistant", content: [{ type: "output_text", text }] });

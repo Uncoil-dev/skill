@@ -145,7 +145,9 @@ export function parseTranscript(text) {
           if (running) tool.running = `${running[1] ?? running[3]} ${running[2] ?? running[4]}`;
           const exited = EXITED.exec(head);
           const failedScript = (tool.name === "exec" || tool.name === "wait") && head.startsWith("Script failed\n");
-          startedBy(turn, tool).error ??= exited ? failure(Number(exited[1] ?? exited[2])) : failedScript ? "script failed" : undefined;
+          // These two never ran, so Codex logs no result for them. The rest of the patch message is a file path and is left out.
+          const refused = (tool.name === "apply_patch" && head.startsWith("apply_patch verification failed")) || [`unsupported call: ${tool.name}`, `unsupported custom tool call: ${tool.name}`].includes(head);
+          startedBy(turn, tool).error ??= refused ? "failed" : exited ? failure(Number(exited[1] ?? exited[2])) : failedScript ? "script failed" : undefined;
         }
       } else if (p.type === "message" && p.role === "assistant") {
         turn.answer ||= textOf(p.content);
