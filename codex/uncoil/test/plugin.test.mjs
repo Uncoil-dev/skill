@@ -211,3 +211,55 @@ test("a rate limit stops sending until Uncoil's wait is over, then only the unse
   assert.equal(sent.length, 3);
   assert.equal(new Set(sent).size, 3, "no span is sent twice");
 });
+
+test("when Uncoil is down the queue stops early and waits a minute, then every step goes out once", async () => {
+  const line = (second, type, payload) => JSON.stringify({ timestamp: new Date(1.79e12 + second * 1000).toISOString(), type, payload });
+  const call = (id) => line(2, "response_item", { type: "function_call", name: "exec_command", call_id: id, arguments: "{}" });
+  const turn = (id, tools) => [line(1, "event_msg", { type: "task_started", turn_id: id }), ...Array.from({ length: tools }, (_, i) => call(`${id}-${i}`)), line(3, "event_msg", { type: "task_complete", turn_id: id })];
+  const attempt = async (answer) => {
+    const dir = mkdtempSync(join(tmpdir(), "uncoil-"));
+    const path = join(dir, "s.jsonl");
+    writeFileSync(path, [line(0, "session_meta", { id: "s" }), ...turn("t1", 10), ...turn("t2", 27)].join("\n"));
+    let clock = 1_000_000;
+    const tried = [];
+    const stored = [];
+    const state = { answer };
+    const stop = () => run({ transcript_path: path }, { ...base, stateDir: dir }, { now: () => clock, fetchImpl: async (url, init) => {
+      const { spanId, createdAt } = JSON.parse(init.body);
+      tried.push(spanId);
+      const reply = state.answer(spanId);
+      if (reply.ok) stored.push(`${spanId} ${createdAt}`);
+      return reply;
+    } });
+    await stop();
+    return { tried, stored, state, stop, wait: (ms) => (clock += ms) };
+  };
+  const ok = () => ({ ok: true, status: 202 });
+  const failing = (status) => ({ ok: false, status });
+  for (const answer of [() => { throw new TypeError("fetch failed"); }, () => failing(503)]) {
+    const down = await attempt(answer);
+    assert.equal(new Set(down.tried).size, 4);
+    assert.equal(down.tried.length, 12);
+    down.state.answer = ok;
+    await down.stop();
+    assert.equal(down.tried.length, 12, "the next turn does not wait again");
+    down.wait(61_000);
+    await down.stop();
+    assert.equal(down.stored.length, 41);
+    assert.equal(new Set(down.stored).size, 41, "nothing is lost and nothing is sent twice");
+    await down.stop();
+    assert.equal(down.stored.length, 41);
+  }
+  const hangs = await attempt(() => { throw new DOMException("too slow", "TimeoutError"); });
+  assert.equal(hangs.tried.length, 4, "a server that does not answer is not retried");
+
+  const bad = new Set();
+  const fourBad = await attempt((spanId) => {
+    if (bad.size < 4) bad.add(spanId);
+    return bad.has(spanId) ? failing(500) : ok();
+  });
+  assert.equal(fourBad.stored.length, 0);
+  fourBad.wait(61_000);
+  await fourBad.stop();
+  assert.equal(fourBad.stored.length, 37, "four steps that always fail do not hold up the rest");
+});
