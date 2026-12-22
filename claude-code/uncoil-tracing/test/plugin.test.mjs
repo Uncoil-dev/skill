@@ -446,4 +446,18 @@ test("when Uncoil is down the queue stops early and waits a minute, and one bad 
   let bad;
   const oneBad = await attempt((spans) => ((bad ??= spans[0]), spans.at(-1) === bad ? { ok: false, status: 503 } : { ok: true, status: 202 }));
   assert.equal(new Set(oneBad.spans).size, 41);
+
+  const stored = new Set();
+  const badOnes = new Set();
+  const fourBad = await attempt((spans) => {
+    const spanId = spans.at(-1);
+    if (badOnes.size < 4) badOnes.add(spanId);
+    if (badOnes.has(spanId)) return { ok: false, status: 500 };
+    stored.add(spanId);
+    return { ok: true, status: 202 };
+  });
+  assert.equal(stored.size, 0);
+  fourBad.wait(61_000);
+  await fourBad.stop();
+  assert.equal(stored.size, 37, "four spans that always fail do not hold up the rest");
 });
