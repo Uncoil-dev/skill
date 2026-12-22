@@ -1,12 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import http from "node:http";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../src/config.mjs";
 import { parseTranscript } from "../src/parse.mjs";
 import { scrub, turnSpans } from "../src/send.mjs";
 import { run } from "../src/hook.mjs";
+import { sendAfterTurn } from "../src/background.mjs";
 
 const fixture = join(import.meta.dirname, "fixtures", "basic.jsonl");
 const base = { apiKey: "uncoil_sk_live_x", host: "https://eu.cloud.uncoil.dev", enabled: true, tags: [], content: "full", maxChars: 100, debug: false };
@@ -69,7 +72,7 @@ const newest = parseTranscript(readFileSync(join(import.meta.dirname, "fixtures"
 
 test("reads what the person asked from the newest session files, without attachments", () => {
   assert.deepEqual(newest.turns.map((turn) => turn.prompt), ["QUESTIONTEXT", "FIRSTQ", "", "HANGQ", ""]);
-  assert.deepEqual(newest.turns.map((turn) => turn.done), [true, true, true, false, true]);
+  assert.deepEqual(newest.turns.map((turn) => turn.done), [true, true, true, true, true], "a turn the person interrupted is over too");
   assert.equal(turnSpans(newest, newest.turns[0], { ...base, content: "redacted" })[0].input, "[hidden: 12 characters]");
 });
 
@@ -124,6 +127,13 @@ test("marks a patch that does not apply and a tool that does not exist, without 
   ].join("\n"));
   assert.deepEqual(session.turns[0].tools.map((tool) => tool.error), ["failed", undefined, "failed", undefined]);
   assert.ok(!JSON.stringify(turnSpans(session, session.turns[0], { ...base, content: "redacted" })).includes("SECRETPATH"));
+});
+
+test("a turn that names no model, such as compacting in older versions, keeps the one before it, so it gets a price", () => {
+  const line = (type, payload) => JSON.stringify({ timestamp: "2026-06-03T10:00:00.000Z", type, payload });
+  const start = (id) => line("event_msg", { type: "task_started", turn_id: id });
+  const { turns } = parseTranscript([start("a"), line("turn_context", { model: "gpt-5.6-sol" }), start("b"), start("c"), line("turn_context", { model: "gpt-5.4" })].join("\n"));
+  assert.deepEqual(turns.map((turn) => turn.model), ["gpt-5.6-sol", "gpt-5.6-sol", "gpt-5.4"]);
 });
 
 test("the answer is the last message of the turn", () => {
@@ -278,4 +288,67 @@ test("when Uncoil is down the queue stops early and waits a minute, then every s
   fourBad.wait(61_000);
   await fourBad.stop();
   assert.equal(fourBad.stored.length, 37, "four steps that always fail do not hold up the rest");
+});
+
+const event = (type, payload) => `${JSON.stringify({ timestamp: "2026-06-03T10:00:00.000Z", type: "event_msg", payload: { type, ...payload } })}\n`;
+const reading = (input, total) => event("token_count", { info: { last_token_usage: { input_tokens: input }, total_token_usage: { total_tokens: total } } });
+const until = async (done) => {
+  for (let i = 0; i < 200 && !done(); i++) await new Promise((resolve) => setTimeout(resolve, 25));
+};
+
+test("the hook returns at once and the turn goes out once, after Codex ended it, with the tokens another hook added", async () => {
+  const sent = [];
+  const server = http.createServer((request, response) => {
+    let body = "";
+    request.on("data", (chunk) => (body += chunk)).on("end", () => {
+      sent.push(JSON.parse(body));
+      response.writeHead(202).end("{}");
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const home = mkdtempSync(join(tmpdir(), "home-"));
+    const path = join(home, "s.jsonl");
+    writeFileSync(path, `${JSON.stringify({ type: "session_meta", payload: { id: "s" } })}\n${event("task_started", { turn_id: "t" })}${reading(100, 100)}`);
+    const env = { ...process.env, HOME: home, USERPROFILE: home, UNCOIL_API_KEY: "k", UNCOIL_HOST: `http://127.0.0.1:${server.address().port}`, UNCOIL_CODEX_CONTENT: "redacted" };
+    const hook = () => new Promise((resolve) => {
+      const child = spawn(process.execPath, [join(import.meta.dirname, "..", "src", "hook.mjs")], { env, stdio: ["pipe", "ignore", "ignore"] });
+      child.on("exit", resolve);
+      child.stdin.end(JSON.stringify({ transcript_path: path, turn_id: "t", cwd: home, hook_event_name: "Stop", last_assistant_message: "ANSWERTEXT" }));
+    });
+    await hook();
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    assert.equal(sent.length, 0, "nothing is sent while the turn can still go on");
+    appendFileSync(path, reading(50, 150));
+    await Promise.all([hook(), hook()]);
+    appendFileSync(path, event("task_complete", { turn_id: "t", last_agent_message: "ANSWERTEXT" }));
+    await until(() => sent.length >= 2);
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    assert.deepEqual(sent.map((span) => span.spanType).sort(), ["llm_call", "run_end"], "three hooks for one turn send it once");
+    assert.equal(sent.find((span) => span.spanType === "llm_call").inputTokens, 150);
+    assert.ok(!JSON.stringify(sent).includes("ANSWERTEXT"));
+  } finally {
+    server.close();
+  }
+});
+
+test("the last turn is tried again after a rate limit, and not after Uncoil refused it", async () => {
+  const attempt = async (refusal) => {
+    const stateDir = mkdtempSync(join(tmpdir(), "uncoil-"));
+    const path = join(stateDir, "s.jsonl");
+    writeFileSync(path, event("task_started", { turn_id: "t" }) + event("task_complete", { turn_id: "t" }));
+    let count = 0;
+    const stored = [];
+    const fetchImpl = async (url, init) => {
+      if (count++ === 0) return refusal;
+      stored.push(JSON.parse(init.body).spanId);
+      return { ok: true, status: 202 };
+    };
+    await sendAfterTurn({ transcript_path: path, turn_id: "t" }, { ...base, stateDir }, { fetchImpl });
+    return { count, stored };
+  };
+  const limited = await attempt({ ok: false, status: 429, headers: new Headers({ "retry-after": "1" }) });
+  assert.equal(new Set(limited.stored).size, 2);
+  assert.equal(limited.stored.length, 2, "nothing is lost and nothing is sent twice");
+  assert.equal((await attempt({ ok: false, status: 400 })).count, 2);
 });

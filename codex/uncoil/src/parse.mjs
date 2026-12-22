@@ -80,6 +80,7 @@ export function parseTranscript(text) {
   let provider;
   const turns = [];
   let turn;
+  let model;
   let lastTotal = 0;
 
   for (const line of lines) {
@@ -91,15 +92,17 @@ export function parseTranscript(text) {
       continue;
     }
     if (line.type === "event_msg" && p.type === "task_started") {
-      turn = { id: p.turn_id ?? `turn-${turns.length + 1}`, startedAt: at, endedAt: at, model: undefined, prompt: "", answer: "", tools: [], inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, done: false };
+      turn = { id: p.turn_id ?? `turn-${turns.length + 1}`, startedAt: at, endedAt: at, model, prompt: "", answer: "", tools: [], inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, done: false };
       turns.push(turn);
       continue;
     }
+    // Codex names the model per turn, but older versions leave it out when they only compact the conversation.
+    if (line.type === "turn_context" && p.model) model = p.model;
     if (!turn) continue;
     // Lines after the end mark, such as a command that was still running, do not make the turn longer.
     if (!turn.done) turn.endedAt = at ?? turn.endedAt;
 
-    if (line.type === "turn_context" && p.model) turn.model = p.model;
+    if (line.type === "turn_context") turn.model = model;
     else if (line.type === "event_msg") {
       if (p.type === "user_message" && !turn.prompt) turn.prompt = String(p.message ?? "");
       else if (p.type === "agent_message") turn.answer = String(p.message ?? turn.answer);
@@ -109,6 +112,9 @@ export function parseTranscript(text) {
       } else if (p.type === "task_complete") {
         turn.done = true;
         turn.answer = String(p.last_agent_message || turn.answer);
+      } else if (p.type === "turn_aborted") {
+        // Stopped by the person or replaced by a new turn: over, and the tokens so far were used.
+        (turns.find((t) => t.id === p.turn_id) ?? turn).done = true;
       }
       else if (p.type === "token_count" && p.info?.last_token_usage) {
         const total = p.info.total_token_usage?.total_tokens ?? 0;

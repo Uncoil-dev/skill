@@ -113,7 +113,7 @@ export function parseCodex(text, file = "") {
       turnLabel = "";
       startedAt = Date.parse(line.timestamp);
       turnStart = out.length;
-    } else if (line.type === "event_msg" && p.type === "task_complete") {
+    } else if (line.type === "event_msg" && (p.type === "task_complete" || p.type === "turn_aborted")) {
       for (const call of out.slice(turnStart)) call.complete = true;
     } else if (line.type === "event_msg" && p.type === "user_message" && !turnLabel) {
       turnLabel = label(String(p.message ?? ""));

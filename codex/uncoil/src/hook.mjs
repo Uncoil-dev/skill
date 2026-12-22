@@ -1,10 +1,13 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { closeSync, mkdirSync, openSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { loadConfig } from "./config.mjs";
 import { parseTranscript } from "./parse.mjs";
 import { id, postSpan, turnSpans } from "./send.mjs";
 
-function stateFile(config, transcriptPath) {
+export function stateFile(config, transcriptPath) {
   return join(config.stateDir, `${id(transcriptPath)}.json`);
 }
 
@@ -22,12 +25,12 @@ function readState(file) {
 
 // A few spans in flight at once: fast enough for a long turn, gentle on the plan's per-minute limit.
 const IN_FLIGHT = 4;
-// Hooks are stopped after 30 seconds, so sending stops in time to save what got through.
+// One pass stops after this long and saves what got through.
 const TIME_BUDGET_MS = 20_000;
-// After Uncoil could not be reached, turns are left for later this long instead of making the person wait each time.
+// After Uncoil could not be reached, nothing is tried again for this long.
 const DOWN_PAUSE_MS = 60_000;
 
-/** Sends every finished turn that has not been sent yet. Never throws. */
+/** Sends every finished turn that has not been sent yet. Returns when to try again if Uncoil or the time budget stopped it early. Never throws. */
 export async function run(input, config = loadConfig(), deps = {}) {
   const log = (...args) => config.debug && console.error("[uncoil-codex]", ...args);
   if (!config.enabled) return log("turned off");
@@ -44,7 +47,10 @@ export async function run(input, config = loadConfig(), deps = {}) {
   const file = stateFile(config, input.transcript_path);
   const state = readState(file);
   const now = deps.now ?? Date.now;
-  if (state.pausedUntil > now()) return log("waiting after a rate limit or a lost connection; sending after a later turn");
+  if (state.pausedUntil > now()) {
+    log("waiting after a rate limit or a lost connection");
+    return state.pausedUntil;
+  }
   state.pausedUntil = 0;
   const deadline = now() + (deps.timeBudgetMs ?? TIME_BUDGET_MS);
 
@@ -81,7 +87,7 @@ export async function run(input, config = loadConfig(), deps = {}) {
       state.turns.add(item.id);
       for (const span of item.spans) state.spans.delete(span.spanId);
     } else {
-      log(`turn ${item.id} was not fully accepted yet; the rest is sent after the next turn`);
+      log(`turn ${item.id} was not fully accepted yet; the rest is sent later`);
     }
   }
 
@@ -89,8 +95,34 @@ export async function run(input, config = loadConfig(), deps = {}) {
     mkdirSync(config.stateDir, { recursive: true });
     writeFileSync(file, JSON.stringify({ turns: [...state.turns], spans: [...state.spans], missed: [...state.missed], pausedUntil: state.pausedUntil }));
   } catch (error) {
-    log("cannot save state:", error.message);
+    // Without saved state a second try would send everything again.
+    return log("cannot save state:", error.message);
   }
+  if (state.pausedUntil) return state.pausedUntil;
+  if (queue.length && now() >= deadline) return now();
+}
+
+/** Starts background.mjs, which outlives this hook and sends the turn once Codex has ended it. Resolves to false when it cannot start. */
+async function sendInBackground(input, cwd, config) {
+  let from = 0;
+  let debugLog;
+  try {
+    from = statSync(input.transcript_path).size;
+    if (config.debug) {
+      mkdirSync(config.stateDir, { recursive: true });
+      debugLog = openSync(join(config.stateDir, "debug.log"), "a");
+    }
+  } catch {
+    // background.mjs reads the file from the start, or runs without a log
+  }
+  const job = JSON.stringify({ transcript_path: input.transcript_path, turn_id: input.turn_id, cwd, from });
+  // Started from the home folder, so it never keeps the project folder in use.
+  const child = spawn(process.execPath, [fileURLToPath(new URL("./background.mjs", import.meta.url)), job], { cwd: homedir(), detached: true, windowsHide: true, stdio: ["ignore", "ignore", debugLog ?? "ignore"] });
+  return new Promise((resolve) => {
+    child.once("spawn", () => resolve(true)).once("error", () => resolve(false));
+    child.unref();
+    if (debugLog !== undefined) closeSync(debugLog);
+  });
 }
 
 if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
@@ -104,5 +136,8 @@ if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).
     // no usable hook input
   }
   // Hooks name the folder the agent works in; settings and the repo name are read from there.
-  await run(input, loadConfig({ cwd: typeof input.cwd === "string" && input.cwd ? input.cwd : process.cwd() })).catch(() => {});
+  const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : process.cwd();
+  const config = loadConfig({ cwd });
+  const sends = config.enabled && config.apiKey && input.transcript_path;
+  if (!sends || !(await sendInBackground(input, cwd, config).catch(() => false))) await run(input, config).catch(() => {});
 }

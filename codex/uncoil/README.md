@@ -47,7 +47,7 @@ Environment variables win over files, and the project file wins over the home fi
 | `tags` | `UNCOIL_CODEX_TAGS` (comma separated) | none |
 | `content` | `UNCOIL_CODEX_CONTENT` | `redacted`; set `full` to also send prompts, answers, tool input and tool output |
 | `max_chars` | `UNCOIL_CODEX_MAX_CHARS` | `20000` per prompt, answer or tool output |
-| `debug` | `UNCOIL_CODEX_DEBUG` | `false` |
+| `debug` | `UNCOIL_CODEX_DEBUG` | `false`; set `true` to write what the plugin did to `~/.codex/uncoil-state/debug.log` |
 
 Every trace carries the `codex` tag and the Codex session id, so a session reads as one conversation.
 
@@ -59,7 +59,17 @@ By default prompts, answers, tool input and tool output are replaced with `[hidd
 
 Works with old and new session files. Codex 0.150 changed how it writes them, and plugin versions before 0.2.3 sent those turns without the prompt and without marking failed commands. Turns that were already sent stay as they are.
 
+Plugin versions before 0.2.4 never sent the last turn of a session, so a one-off `codex exec` run did not show up at all.
+
 With newer models Codex runs its commands from a script, so a trace shows one `exec` step per script. The step is marked as failed when the script or any command, file change or MCP call in it failed.
+
+## When a turn is sent
+
+Codex marks a turn as finished only after its `Stop` hooks have run. The hook therefore starts a short background process and returns right away. That process waits for the end mark, sends the turn and stops. It gives up after ten minutes at most.
+
+A turn you interrupt is sent after the next turn in the same session. If you interrupt the last one, it stays unsent, because Codex runs no hook for it.
+
+If Codex is the main process of a container that stops as soon as `codex exec` ends, the background process stops with it. Keep the container open for a few seconds after the run.
 
 ## Costs
 
@@ -67,7 +77,7 @@ The plugin sends the input tokens of each turn with the part read from the promp
 
 ## Data
 
-With `content` set to `full`, prompts, answers and tool inputs and outputs are sent to Uncoil. Uncoil removes obvious secrets and masks emails, phone numbers and card numbers, but do not trace sessions you do not want stored there. If Uncoil cannot be reached, the plugin gives up after about a second, or eight when the server does not answer, waits a minute before trying again, and sends the turn after a later one.
+With `content` set to `full`, prompts, answers and tool inputs and outputs are sent to Uncoil. Uncoil removes obvious secrets and masks emails, phone numbers and card numbers, but do not trace sessions you do not want stored there. If Uncoil cannot be reached, the background process tries again every minute for ten minutes. After that the turn is sent with the next one.
 
 ## Develop
 
