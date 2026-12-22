@@ -22,7 +22,7 @@ Fetch the current guide before writing code: `https://www.uncoil.dev/docs/typesc
 ## 2. Install
 
 - TypeScript/JavaScript: `@uncoil.dev/sdk` with the project's own package manager. Node.js is required.
-- Python: `uncoil-sdk[login]` with the project's own tool (pip, uv, poetry), inside the project's virtual environment. Add `uncoil-sdk` to `requirements.txt` or `pyproject.toml`. For providers add extras, for example `uncoil-sdk[openai,anthropic,langgraph]`.
+- Python: `uncoil-sdk[login]` with the project's own tool (pip, uv, poetry), inside the project's virtual environment. Create the environment if there is none. Add `uncoil-sdk` to `requirements.txt` or `pyproject.toml`; only sign-in needs the `login` extra. For providers add extras, for example `uncoil-sdk[openai,anthropic,langgraph]`.
 
 ## 3. Sign in
 
@@ -60,7 +60,7 @@ Rules:
 
 1. Run the agent once for real, on a task that uses a tool. Ask first if that could send a message, spend money or change live data.
 2. Run `npx @uncoil.dev/sdk doctor` (Python: `uncoil doctor`). It checks the key, region and network and sends one test trace. If a line fails, fix the cause and run it again. If it says the key and project do not match, repeat step 3 in this folder. Ignore a hint to install a model library the project does not use. The test trace is not the user's agent, so a pass is not the finish.
-3. Run `npx @uncoil.dev/sdk runs --since 30m --json` (Python: `uncoil runs --since 30m --json`). Setup is done only when the run you just made is there as one run and its `spanCount` covers its model and tool calls.
+3. Run `npx @uncoil.dev/sdk runs --since 30m --json` (Python: `uncoil runs --since 30m --json`). Setup is done only when the run you just made is there as one run (check `startedAt`, older runs are listed too) and its `spanCount` covers its model and tool calls.
 
 If the run is missing, split into several runs, or has no tool steps, go back to section 4. If it still does not show after a minute, use the `debug-uncoil-traces` skill.
 

@@ -6,7 +6,7 @@ description: >-
 
 # Debug a failed run
 
-This skill uses the `uncoil-traces` MCP server (tools `find_failed_runs`, `list_runs`, `get_run`, `get_span`). It only sees the project that the API key belongs to. Its tools read runs, and `save_ai_check_grade` saves a grade on a run.
+This skill uses the `uncoil-traces` MCP server (tools `find_failed_runs`, `list_runs`, `get_run`, `get_span`, `check_fix`). It only sees the project that the API key belongs to. Its tools read runs, and `save_ai_check_grade` saves a grade on a run.
 
 ## 0. Check the connection
 
@@ -22,7 +22,7 @@ The server reads the key from the `UNCOIL_API_KEY` environment variable of the e
 
 Call `get_run` with the run id. It returns totals, the first error, up to five failing steps, and the run's steps in start order with an id each. `FAILED` marks where an error started. Work from the first failing step: later errors are usually fallout from it. A long run shows the failures and the steps around them; `fromStep` reads the others.
 
-Then call `get_span` with the run id and a step id to read what went in and came out. Start with the failing step, then the steps before it that gave it its input: a wrong or empty value there is often the real cause. Text is redacted and cut (300 characters in `get_run`, 8 KB a side in `get_span`), so do not claim details that are not shown.
+Then call `get_span` with the run id and a step id to read what went in and came out. Start with the failing step, then the steps that gave it its input: a wrong or empty value there is often the real cause. Those are usually listed just before it. Steps that started in the same millisecond can be swapped, so look just after it too. Text is redacted and cut (300 characters in `get_run`, 8 KB a side in `get_span`), so do not claim details that are not shown.
 
 ## 3. Find the cause in the code
 
@@ -37,7 +37,7 @@ Search the project for the tool, model call or function named in the failing ste
 
 ## 4. Propose the fix
 
-Give the run id, the failing step, the cause and one concrete change. Make the change only if the user asked for it. If the run cannot be explained from what the server returned, say so and point to the run in the Uncoil dashboard.
+Give the run id, the failing step, the cause and one concrete change. Make the change only if the user asked for it. Say what the run had already done, such as messages sent or refunds made, before anyone runs it again. If the run cannot be explained from what the server returned, say so and point to the run in the Uncoil dashboard.
 
 ## 5. Check the fix
 
