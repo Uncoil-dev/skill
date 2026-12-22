@@ -60,6 +60,8 @@ export function errorLine(output) {
 const WRAPPERS = new Set(["timeout", "time", "sudo", "env", "nice", "nohup", "exec"]);
 
 export function failureSummary(tool) {
+  // A failed subagent call can list every agent name on this machine or repeat the API's error text.
+  if (tool.name === "Agent" || tool.name === "Task") return `${tool.name} returned an error`;
   const output = typeof tool.output === "string" ? tool.output : "";
   const command = tool.name === "Bash" && typeof tool.input?.command === "string" ? tool.input.command : "";
   const program = command
@@ -81,10 +83,12 @@ const sleep = (time) => new Promise((resolve) => setTimeout(resolve, time));
 /**
  * Posts one span. Retries server errors and network failures, but never a rate limit:
  * it returns { retryAfter } then, so the caller stops sending until Uncoil is ready again.
- * Returns "sent" when Uncoil accepted the span and "failed" when it did not.
+ * Returns "sent" when Uncoil accepted the span, "failed" when it refused it, "unreachable" when every try hit a server
+ * error or no connection, and "timeout" when Uncoil did not answer. A timeout is not retried, because the person is waiting.
  */
 export async function postSpan(config, span, { fetchImpl = fetch, retries = 2 } = {}) {
   for (let attempt = 0; attempt <= retries; attempt++) {
+    if (attempt) await sleep(300 * attempt);
     try {
       const response = await fetchImpl(`${config.host}/api/ingest`, {
         method: "POST",
@@ -98,12 +102,12 @@ export async function postSpan(config, span, { fetchImpl = fetch, retries = 2 } 
         return { retryAfter: Number.isFinite(seconds) && seconds > 0 ? seconds : 60 };
       }
       if (response.status < 500) return "failed";
-    } catch {
+    } catch (error) {
+      if (error?.name === "TimeoutError") return "timeout";
       // network error: try again
     }
-    await sleep(300 * (attempt + 1));
   }
-  return "failed";
+  return "unreachable";
 }
 
 const iso = (time, turn) => new Date(time ?? turn.startedAt ?? Date.now()).toISOString();
@@ -178,11 +182,16 @@ export function turnSpans(session, turn, config) {
   return withoutEmpty(spans);
 }
 
-/** Spans for one subagent model call and its tools, placed under the tool call that started the subagent. */
-export function agentCallSpans(session, { turn, toolId, call, index, prompt, tools }, config) {
+/** The span for one subagent model call, placed under the tool call that started the subagent. */
+export function agentCallSpans(session, { turn, toolId, call, index, prompt }, config) {
   const common = runFields(session, turn, config);
   const model = modelSpan(common, turn, call, index, shown(prompt, config) ?? "", config);
   model.metadata.subagent = true;
   if (toolId) model.parentSpanId = id(common.runId, "tool", toolId);
-  return withoutEmpty([model, ...tools.map((tool) => toolSpan(common, turn, tool, config))]);
+  return withoutEmpty([model]);
+}
+
+/** The span for one tool a subagent used, placed under the model call that asked for it. */
+export function agentToolSpans(session, { turn, tool }, config) {
+  return withoutEmpty([toolSpan(runFields(session, turn, config), turn, tool, config)]);
 }

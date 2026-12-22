@@ -2,7 +2,7 @@
 
 Sends each finished Claude Code turn to your Uncoil project as one run: every model call with its model, tokens and timing, and every tool call with its name, timing and whether it failed. Prompts, answers and tool text stay on your machine unless you turn on full content; a failed step sends only its first error line, cleaned. Turns from one session group into one conversation, and runs carry a `claude-code` tag. When the repository's origin is on GitHub, runs also carry a `github:owner/name` tag, so the "Fix with Claude Code" button in Uncoil opens your own clone of that repository.
 
-It has no dependencies and never blocks Claude Code. If Uncoil cannot be reached, the turn is sent after the next one.
+It has no dependencies. Sending happens right after each answer, usually in well under a second, and stops after 20 seconds at most. If Uncoil cannot be reached, the plugin gives up after about a second, or eight when the server does not answer, waits a minute before trying again, and sends the turn after a later one.
 
 ## Install
 
@@ -47,7 +47,7 @@ With `content` set to `full`, that text is sent too, cut to `max_chars`. Before 
 
 Input tokens include cached tokens; the cache split is kept on each model call, with the part written for an hour when Claude Code records it.
 
-Subagents are part of the turn that started them. Their model calls and tool calls sit under the tool call that launched them, follow the same rules for hidden text, and count toward your plan's steps like any other. When a background subagent ends after its turn, the rest of its work is added to that turn after the next answer. Each model call is sent once, also when a session is resumed or forked. The calls Claude Code makes to summarize a conversation (`/compact`) are not included.
+Subagents are part of the turn that started them. Their model calls and tool calls sit under the tool call that launched them, follow the same rules for hidden text, and count toward your plan's steps like any other, so sessions that use many subagents reach the monthly limit sooner. When starting a subagent fails, only "Agent returned an error" is sent, because that message can list your agent names. When a background subagent ends after its turn, the rest of its work is added to that turn after the next answer. Each model call is sent once, also when a session is resumed or forked. The calls Claude Code makes to summarize a conversation (`/compact`) are not included.
 
 ## How it works
 
