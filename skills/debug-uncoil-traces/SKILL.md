@@ -40,4 +40,4 @@ To see failures in the agent's own logs, pass `onError` to receive ingestion pro
 
 ## 3. Report
 
-Say which check explained it, what you changed, and how you verified (for example, a doctor run that passed and the run id it printed). If the cause is outside the SDK (network policy, plan limits), say so and name who must act. Do not claim a fix works until a trace has arrived.
+Say which check explained it, what you changed, and how you verified (the run id of a run from the user's own agent; the test trace from `doctor` does not count). If the cause is outside the SDK (network policy, plan limits), say so and name who must act. Do not claim a fix works until a run from the user's own agent has arrived.
