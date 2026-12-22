@@ -48,11 +48,11 @@ test("on Stop it sends every finished turn once, including the last one", async 
   };
   const config = { ...base, stateDir: dir };
   await run({ transcript_path: fixture, hook_event_name: "Stop" }, config, { fetchImpl });
-  assert.equal(calls.length, 6);
+  assert.equal(calls.length, 7);
   assert.equal(calls[0].url, "https://eu.cloud.uncoil.dev/api/ingest");
   assert.equal(calls[0].auth, "Bearer uncoil_sk_live_x");
   await run({ transcript_path: fixture, hook_event_name: "Stop" }, config, { fetchImpl });
-  assert.equal(calls.length, 6);
+  assert.equal(calls.length, 7);
 });
 
 test("a rejected turn is retried on the next run", async () => {
@@ -68,7 +68,7 @@ test("a rejected turn is retried on the next run", async () => {
   status = 200;
   const before = count;
   await run({ transcript_path: fixture, hook_event_name: "Stop" }, config, { fetchImpl });
-  assert.equal(count - before, 6);
+  assert.equal(count - before, 7);
 });
 
 test("nothing is sent without a key or when turned off", async () => {
@@ -241,8 +241,8 @@ test("a rate limit stops sending until Uncoil's wait is over, then only the unse
   assert.equal(sent.length, 2, "nothing is sent while Uncoil asked to wait");
   clock += 30_000;
   await run({ transcript_path: fixture, hook_event_name: "Stop" }, config, deps);
-  assert.equal(sent.length, 6);
-  assert.equal(new Set(sent).size, 6, "no span is sent twice");
+  assert.equal(sent.length, 7);
+  assert.equal(new Set(sent).size, 7, "no span is sent twice");
 });
 
 test("reads the turn list that older versions saved", async () => {
@@ -255,5 +255,122 @@ test("reads the turn list that older versions saved", async () => {
   const saved = JSON.parse(readFileSync(join(dir, file), "utf8"));
   writeFileSync(join(dir, file), JSON.stringify(saved.turns));
   await run({ transcript_path: fixture, hook_event_name: "Stop" }, config, { fetchImpl });
-  assert.equal(count, 6);
+  assert.equal(count, 7);
+});
+
+// A made-up session on disk, laid out the way Claude Code 2.1 writes it. Each reply costs what its usage says.
+const at = (second) => new Date(Date.UTC(2026, 11, 1, 10, 0, 0) + second * 1000).toISOString();
+const usage = (input, output, long = 0) => ({ input_tokens: input, output_tokens: output, cache_read_input_tokens: 0, cache_creation_input_tokens: long, cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: long } });
+const says = (second, id, tokens, content = [{ type: "text", text: "secret answer" }], extra = {}) => ({ type: "assistant", sessionId: "s1", uuid: `line-${id}`, timestamp: at(second), message: { id, model: "claude-sonnet-5-6", content, usage: tokens, stop_reason: content.some((part) => part.type === "tool_use") ? "tool_use" : "end_turn" }, ...extra });
+const uses = (id, name, input = { prompt: "secret task" }) => ({ type: "tool_use", id, name, input });
+const returns = (second, id, content = "secret output", extra = {}) => ({ type: "user", sessionId: "s1", uuid: `result-${id}`, timestamp: at(second), message: { content: [{ type: "tool_result", tool_use_id: id, content, ...extra }] } });
+const asks = (second, uuid, content = "secret prompt", extra = {}) => ({ type: "user", sessionId: "s1", uuid, timestamp: at(second), message: { content }, ...extra });
+const notice = (second, uuid, toolId) => asks(second, uuid, `<task-notification>\n<tool-use-id>${toolId}</tool-use-id>\n<status>completed</status>`, { origin: { kind: "task-notification" } });
+
+function sessionOnDisk() {
+  const dir = mkdtempSync(join(tmpdir(), "uncoil-session-"));
+  const jsonl = (lines) => lines.map((line) => JSON.stringify(line)).join("\n");
+  const path = join(dir, "s1.jsonl");
+  const sent = [];
+  const config = { ...base, content: "redacted", stateDir: join(dir, "state") };
+  return {
+    sent,
+    config,
+    main: (lines, name = "s1") => writeFileSync(join(dir, `${name}.jsonl`), jsonl(lines)),
+    agent: (id, meta, lines, folder = "") => {
+      const to = join(dir, "s1", "subagents", folder);
+      mkdirSync(to, { recursive: true });
+      writeFileSync(join(to, `agent-${id}.jsonl`), jsonl(lines.map((line) => ({ ...line, isSidechain: true, agentId: id }))));
+      if (meta) writeFileSync(join(to, `agent-${id}.meta.json`), JSON.stringify(meta));
+    },
+    stop: (name = "s1") => run({ transcript_path: path.replace("s1.jsonl", `${name}.jsonl`), hook_event_name: "Stop" }, config, { fetchImpl: async (url, init) => { sent.push(JSON.parse(init.body)); return { ok: true, status: 202 }; } }),
+    input: () => sent.reduce((sum, span) => sum + (span.inputTokens ?? 0), 0),
+  };
+}
+
+test("subagent calls are counted in the run that started them, under the tool call, with their text hidden", async () => {
+  const disk = sessionOnDisk();
+  disk.main([asks(0, "p1"), says(1, "m1", usage(1000, 10), [uses("t1", "Agent")]), returns(9, "t1"), says(10, "m2", usage(4000, 10))]);
+  disk.agent("a1", { toolUseId: "t1", spawnDepth: 1, description: "secret description", agentType: "secret-type" }, [
+    asks(2, "ap1", "secret task"),
+    says(3, "am1", usage(30000, 10), [uses("at1", "Bash", { command: "npm test" })]),
+    returns(4, "at1", "Exit code 1\nboom", { is_error: true }),
+    says(5, "am2", usage(20000, 10), [uses("at2", "Agent")]),
+    returns(7, "at2"),
+    says(8, "am3", usage(10000, 10)),
+  ]);
+  disk.agent("a2", { toolUseId: "at2", spawnDepth: 2 }, [asks(5.5, "bp1"), says(6, "bm1", usage(40000, 10))]);
+  await disk.stop();
+  assert.equal(disk.input(), 105000);
+  assert.equal(new Set(disk.sent.map((span) => span.runId)).size, 1);
+  assert.equal(disk.sent.filter((span) => span.spanType === "run_end").length, 1);
+  assert.equal(new Set(disk.sent.map((span) => span.spanId)).size, disk.sent.length);
+  const byTokens = (tokens) => disk.sent.find((span) => span.inputTokens === tokens);
+  const agentTools = disk.sent.filter((span) => span.toolName === "Agent");
+  assert.equal(byTokens(30000).parentSpanId, agentTools[0].spanId);
+  assert.equal(byTokens(40000).parentSpanId, agentTools[1].spanId, "a nested subagent sits under the call that started it");
+  assert.equal(agentTools[1].parentSpanId, byTokens(20000).spanId);
+  assert.equal(byTokens(30000).metadata.subagent, true);
+  assert.equal(disk.sent.find((span) => span.toolName === "Bash").errorMessage, "npm exited with code 1: boom");
+  assert.ok(!JSON.stringify(disk.sent).includes("secret"));
+  await disk.stop();
+  assert.equal(disk.input(), 105000, "a second stop sends nothing again");
+});
+
+test("a background subagent that ends after its turn is counted in that turn's run, and its notice is not a new turn", async () => {
+  const disk = sessionOnDisk();
+  const main = [asks(0, "p1"), says(1, "m1", usage(1000, 10), [uses("t1", "Agent")]), returns(2, "t1"), says(3, "m2", usage(2000, 10))];
+  const agent = [asks(2, "ap1"), says(4, "am1", usage(30000, 10), [uses("at1", "Bash")])];
+  disk.main(main);
+  disk.agent("a1", { toolUseId: "t1" }, agent);
+  await disk.stop();
+  assert.equal(disk.input(), 3000, "a call whose tool is still running waits");
+  disk.agent("a1", { toolUseId: "t1", finished: true }, [...agent, returns(5, "at1"), says(6, "am2", usage(40000, 10))]);
+  disk.main([...main, asks(7, "p2"), says(8, "m3", usage(100, 10)), notice(9, "n1", "t1"), says(10, "m4", usage(500, 10))]);
+  await disk.stop();
+  await disk.stop();
+  assert.equal(disk.input(), 73600);
+  const [first, second] = [...new Set(disk.sent.map((span) => span.runId))];
+  assert.deepEqual(disk.sent.filter((span) => span.runId === second).map((span) => span.spanType), ["llm_call", "run_end"]);
+  assert.equal(disk.sent.find((span) => span.inputTokens === 500).runId, first, "the reply to the notice belongs to the turn that started the work");
+  assert.equal(disk.sent.filter((span) => span.spanType === "run_end").length, 2);
+});
+
+test("a model call that a forked subagent or a forked session copies is counted once", async () => {
+  const disk = sessionOnDisk();
+  const starts = says(1, "m1", usage(1000, 10), [uses("t1", "Agent")]);
+  const history = [asks(0, "p1"), starts, returns(4, "t1"), says(5, "m2", usage(2000, 10))];
+  disk.main(history);
+  disk.agent("a1", { toolUseId: "t1", isFork: true }, [starts, returns(2, "t1"), says(3, "am1", usage(30000, 10))]);
+  await disk.stop();
+  assert.equal(disk.input(), 33000);
+  // A forked session copies every line under its own id and names the session that made each call.
+  const copy = history.map((line) => ({ ...line, sessionId: "s2", ...(line.type === "assistant" ? { requestSessionId: "s1" } : {}) }));
+  disk.main([...copy, { ...asks(20, "p2"), sessionId: "s2" }, { ...says(21, "m3", usage(500, 10)), sessionId: "s2" }], "s2");
+  await disk.stop("s2");
+  assert.equal(disk.input(), 33500);
+  assert.equal(disk.sent.at(-1).sessionId, "s2");
+  const fresh = turnSpans(parseTranscript(copy.map((line) => JSON.stringify(line)).join("\n")), parseTranscript(copy.map((line) => JSON.stringify(line)).join("\n")).turns[0], base);
+  assert.equal(fresh[0].spanId, disk.sent[0].spanId, "copied history keeps the ids of the session that made it");
+});
+
+test("subagent files without a details file, and in a nested folder, still count", async () => {
+  const disk = sessionOnDisk();
+  disk.main([asks(0, "p1"), says(1, "m1", usage(1000, 10)), asks(10, "p2"), says(11, "m2", usage(2000, 10), [uses("t2", "Agent")]), { ...returns(15, "t2"), toolUseResult: { agentId: "a2" } }, says(16, "m3", usage(3000, 10))]);
+  disk.agent("a1", undefined, [asks(2, "ap1"), says(3, "am1", usage(10000, 10))], "workflows/w1");
+  disk.agent("a2", undefined, [asks(12, "bp1"), says(13, "bm1", usage(20000, 10))]);
+  await disk.stop();
+  assert.equal(disk.input(), 36000);
+  const span = (tokens) => disk.sent.find((s) => s.inputTokens === tokens);
+  assert.equal(span(10000).runId, span(1000).runId, "without a link, the turn that was open when it started");
+  assert.equal(span(20000).parentSpanId, disk.sent.find((s) => s.toolName === "Agent").spanId);
+});
+
+test("cache writes kept for an hour are sent apart from the total, and left out when there are none", async () => {
+  const disk = sessionOnDisk();
+  disk.main([asks(0, "p1"), says(1, "m1", usage(10, 10, 800)), says(2, "m2", usage(10, 10))]);
+  await disk.stop();
+  assert.equal(disk.sent[0].metadata.cacheWriteTokens, 800);
+  assert.deepEqual(disk.sent[0].metadata.usage, { cache_creation: { ephemeral_1h_input_tokens: 800 } });
+  assert.equal(disk.sent[1].metadata.usage, undefined);
 });

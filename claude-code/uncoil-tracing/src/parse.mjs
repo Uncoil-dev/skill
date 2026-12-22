@@ -22,7 +22,12 @@ function isPrompt(line) {
   return Array.isArray(content) && content.length > 0 && !content.some((part) => part?.type === "tool_result");
 }
 
-export function parseTranscript(text) {
+/** Background work that finishes writes its notice as a user line. Nobody typed it, so it is not a new turn. */
+function isNotice(line) {
+  return line.origin?.kind === "task-notification" || (typeof line.message?.content === "string" && line.message.content.startsWith("<task-notification>"));
+}
+
+function readLines(text) {
   const lines = [];
   for (const raw of text.split("\n")) {
     if (!raw.trim()) continue;
@@ -32,67 +37,149 @@ export function parseTranscript(text) {
       // A partly written last line is skipped and read on the next run.
     }
   }
+  return lines;
+}
 
+const newTurn = (id, at, prompt) => ({ id, startedAt: at, endedAt: at, prompt, answer: "", calls: [], tools: [], done: false });
+
+/** Adds one model reply or tool result line to the turn or subagent it belongs to. */
+function addLine(turn, line) {
+  const at = ms(line.timestamp);
+  if (at !== undefined) turn.endedAt = at;
+
+  if (line.type === "assistant" && line.message) {
+    const message = line.message;
+    let call = turn.calls.find((c) => c.id === message.id);
+    if (!call) {
+      // The model call started when its input was ready: the end of the previous step.
+      const previous = turn.calls.at(-1);
+      const lastTool = turn.tools.at(-1);
+      const startedAt = Math.max(previous?.endedAt ?? turn.startedAt ?? at ?? 0, lastTool?.endedAt ?? 0) || at;
+      call = { id: message.id ?? line.uuid ?? `call-${turn.calls.length + 1}`, model: message.model, startedAt, endedAt: at, text: "", toolIds: [], inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWriteLongTokens: 0 };
+      turn.calls.push(call);
+      // History copied into a forked session names the session that made the call.
+      turn.sessionId ??= line.requestSessionId;
+    }
+    call.endedAt = at ?? call.endedAt;
+    // Claude Code writes one line per content block and repeats the usage on each, so the last line wins.
+    const usage = message.usage;
+    if (usage) {
+      call.cacheReadTokens = usage.cache_read_input_tokens ?? 0;
+      call.cacheWriteTokens = usage.cache_creation_input_tokens ?? 0;
+      // The part of the cache writes kept for an hour, which costs more than the usual five minutes.
+      call.cacheWriteLongTokens = usage.cache_creation?.ephemeral_1h_input_tokens ?? 0;
+      // Input counts cached tokens too, the same way the Uncoil SDKs count Anthropic usage.
+      call.inputTokens = (usage.input_tokens ?? 0) + call.cacheReadTokens + call.cacheWriteTokens;
+      call.outputTokens = usage.output_tokens ?? 0;
+    }
+    if (message.stop_reason) call.stopReason = message.stop_reason;
+    for (const part of message.content ?? []) {
+      if (part?.type === "text" && part.text) {
+        call.text = call.text ? `${call.text}\n${part.text}` : part.text;
+        turn.answer = part.text;
+      } else if (part?.type === "tool_use") {
+        call.toolIds.push(part.id);
+        turn.tools.push({ id: part.id, callId: call.id, name: part.name, input: part.input, startedAt: at, endedAt: at });
+      }
+    }
+  } else if (line.type === "user" && Array.isArray(line.message?.content)) {
+    for (const part of line.message.content) {
+      if (part?.type !== "tool_result") continue;
+      const tool = turn.tools.find((t) => t.id === part.tool_use_id);
+      if (!tool) continue;
+      tool.returned = true;
+      tool.agentId = line.toolUseResult?.agentId;
+      tool.endedAt = at ?? tool.endedAt;
+      tool.output = textOf(part.content) || (typeof part.content === "string" ? part.content : undefined);
+      if (part.is_error) tool.error = true;
+    }
+  }
+}
+
+/** A subagent's model call is complete once something follows it: its tools returned, another call started, or it ended the work. */
+function isComplete(work, call) {
+  if (call !== work.calls.at(-1)) return true;
+  const tools = work.tools.filter((tool) => tool.callId === call.id);
+  return tools.length ? tools.every((tool) => tool.returned) : Boolean(call.stopReason && call.stopReason !== "tool_use");
+}
+
+/**
+ * Reads a session and the files of its subagents, given as { id, meta, text }.
+ * `turns` holds the main conversation. A turn with `follows` is the reply to a finish notice and belongs to that earlier turn's run.
+ * `agentCalls` holds each subagent model call once, with its tools and the turn that started the subagent.
+ */
+export function parseTranscript(text, agents = []) {
   let sessionId;
   const turns = [];
+  const inline = new Map();
   let turn;
 
-  for (const line of lines) {
+  for (const line of readLines(text)) {
     sessionId ??= line.sessionId;
-    if (line.isSidechain) continue;
-    const at = ms(line.timestamp);
+    if (line.isSidechain) {
+      // Older Claude Code versions wrote subagent work into the session file itself.
+      if (!turn) continue;
+      if (!inline.has(turn)) inline.set(turn, newTurn(undefined, ms(line.timestamp), ""));
+      addLine(inline.get(turn), line);
+      continue;
+    }
 
     if (isPrompt(line)) {
-      turn = { id: line.uuid ?? `turn-${turns.length + 1}`, startedAt: at, endedAt: at, prompt: textOf(line.message.content), answer: "", calls: [], tools: [], done: false };
+      const at = ms(line.timestamp);
+      const prompt = textOf(line.message.content);
+      const next = newTurn(line.uuid ?? `turn-${turns.length + 1}`, at, prompt);
+      if (turn && isNotice(line)) {
+        const toolId = /<tool-use-id>([^<]+)</.exec(prompt)?.[1];
+        const starter = turns.find((t) => t.tools.some((tool) => tool.id === toolId)) ?? turn;
+        next.follows = starter.follows ?? starter;
+      }
+      turn = next;
       turns.push(turn);
       continue;
     }
-    if (!turn) continue;
-    if (at !== undefined) turn.endedAt = at;
-
-    if (line.type === "assistant" && line.message) {
-      const message = line.message;
-      let call = turn.calls.find((c) => c.id === message.id);
-      if (!call) {
-        // The model call started when its input was ready: the end of the previous step.
-        const previous = turn.calls.at(-1);
-        const lastTool = turn.tools.at(-1);
-        const startedAt = Math.max(previous?.endedAt ?? turn.startedAt ?? at ?? 0, lastTool?.endedAt ?? 0) || at;
-        call = { id: message.id ?? `call-${turn.calls.length + 1}`, model: message.model, startedAt, endedAt: at, text: "", toolIds: [], inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
-        turn.calls.push(call);
-      }
-      call.endedAt = at ?? call.endedAt;
-      // Claude Code writes one line per content block and repeats the usage on each, so the last line wins.
-      const usage = message.usage;
-      if (usage) {
-        call.cacheReadTokens = usage.cache_read_input_tokens ?? 0;
-        call.cacheWriteTokens = usage.cache_creation_input_tokens ?? 0;
-        // Input counts cached tokens too, the same way the Uncoil SDKs count Anthropic usage.
-        call.inputTokens = (usage.input_tokens ?? 0) + call.cacheReadTokens + call.cacheWriteTokens;
-        call.outputTokens = usage.output_tokens ?? 0;
-      }
-      if (message.stop_reason) call.stopReason = message.stop_reason;
-      for (const part of message.content ?? []) {
-        if (part?.type === "text" && part.text) {
-          call.text = call.text ? `${call.text}\n${part.text}` : part.text;
-          turn.answer = part.text;
-        } else if (part?.type === "tool_use") {
-          call.toolIds.push(part.id);
-          turn.tools.push({ id: part.id, callId: call.id, name: part.name, input: part.input, startedAt: at, endedAt: at });
-        }
-      }
-    } else if (line.type === "user" && Array.isArray(line.message?.content)) {
-      for (const part of line.message.content) {
-        if (part?.type !== "tool_result") continue;
-        const tool = turn.tools.find((t) => t.id === part.tool_use_id);
-        if (!tool) continue;
-        tool.endedAt = at ?? tool.endedAt;
-        tool.output = textOf(part.content) || (typeof part.content === "string" ? part.content : undefined);
-        if (part.is_error) tool.error = true;
-      }
-    }
+    if (turn) addLine(turn, line);
   }
   // Every turn but the last is finished; the hook marks the last one when Claude Code stops.
   turns.forEach((t, index) => (t.done = index < turns.length - 1));
-  return { sessionId, turns };
+
+  const seen = new Set(turns.flatMap((t) => t.calls.map((call) => call.id)));
+  const starters = new Map();
+  const addStarters = (owner, tools) => {
+    for (const tool of tools) {
+      starters.set(tool.id, { turn: owner, toolId: tool.id });
+      if (tool.agentId) starters.set(tool.agentId, { turn: owner, toolId: tool.id });
+    }
+  };
+  for (const t of turns) addStarters(t, t.tools);
+
+  const agentCalls = [];
+  const addCalls = (work, owner, toolId, ended) => {
+    work.calls.forEach((call, index) => {
+      // A forked subagent's file repeats the model call that started it, so a message counts only where it is first seen.
+      if (seen.has(call.id)) return;
+      seen.add(call.id);
+      const tools = work.tools.filter((tool) => tool.callId === call.id);
+      agentCalls.push({ id: `agent:${call.id}`, turn: owner, toolId, call, index, prompt: work.prompt, tools, complete: ended || isComplete(work, call) });
+      addStarters(owner, tools);
+    });
+  };
+  // This work always ended before its turn did, and only finished turns are sent.
+  for (const [owner, work] of inline) addCalls(work, owner, undefined, true);
+
+  const files = agents.map(({ id, meta, text: content }) => {
+    const lines = readLines(content);
+    const first = lines.find((line) => line.type === "user" || line.type === "assistant");
+    const work = newTurn(id, ms(first?.timestamp), first?.type === "user" ? textOf(first.message?.content) : "");
+    for (const line of lines) addLine(work, line);
+    return { id, meta: meta ?? {}, work };
+  });
+  // Outer subagents first, so the ones they started find their turn.
+  files.sort((a, b) => (a.meta.spawnDepth ?? 1) - (b.meta.spawnDepth ?? 1) || (a.work.startedAt ?? 0) - (b.work.startedAt ?? 0));
+  for (const { id, meta, work } of files) {
+    const starter = starters.get(meta.toolUseId) ?? starters.get(id);
+    // Without a link to the tool call, the turn that was open when the subagent started is the closest match.
+    const owner = starter?.turn ?? turns.findLast((t) => (t.startedAt ?? 0) <= (work.startedAt ?? 0)) ?? turns[0];
+    if (owner) addCalls(work, owner, starter?.toolId, meta.finished === true);
+  }
+  return { sessionId, turns, agentCalls };
 }

@@ -106,51 +106,83 @@ export async function postSpan(config, span, { fetchImpl = fetch, retries = 2 } 
   return "failed";
 }
 
+const iso = (time, turn) => new Date(time ?? turn.startedAt ?? Date.now()).toISOString();
+const withoutEmpty = (spans) => spans.map((span) => Object.fromEntries(Object.entries(span).filter(([, value]) => value !== undefined)));
+
+/** What every span of a turn's run shares. A turn that only answers a finish notice belongs to the run that started the work. */
+function runFields(session, turn, config) {
+  const owner = turn.follows ?? turn;
+  const sessionId = owner.sessionId ?? session.sessionId;
+  return { runId: id(sessionId, owner.id), sessionId, environment: config.environment, endUserId: config.endUserId, tags: ["claude-code", ...(config.repo ? [`repo:${config.repo}`] : []), ...(config.github ? [`github:${config.github}`] : []), ...config.tags], traceName: "Claude Code turn" };
+}
+
+function modelSpan(common, turn, call, index, prompt, config) {
+  return {
+    ...common,
+    spanId: id(common.runId, "model", call.id ?? index),
+    spanType: "llm_call",
+    createdAt: iso(call.startedAt, turn),
+    latencyMs: Math.max(0, (call.endedAt ?? 0) - (call.startedAt ?? 0)),
+    modelId: call.model,
+    input: index === 0 ? prompt : `(step ${index + 1} of the turn)`,
+    output: shown(call.text, config) || (call.toolIds.length ? `(called ${call.toolIds.length} tool${call.toolIds.length === 1 ? "" : "s"})` : "(no text answer)"),
+    inputTokens: call.inputTokens,
+    outputTokens: call.outputTokens,
+    metadata: {
+      source: "claude-code",
+      cacheReadTokens: call.cacheReadTokens,
+      cacheWriteTokens: call.cacheWriteTokens,
+      // Uncoil reads the one-hour part of the cache writes in Anthropic's own shape.
+      ...(call.cacheWriteLongTokens ? { usage: { cache_creation: { ephemeral_1h_input_tokens: call.cacheWriteLongTokens } } } : {}),
+      stopReason: call.stopReason,
+    },
+  };
+}
+
+function toolSpan(common, turn, tool, config) {
+  return {
+    ...common,
+    spanId: id(common.runId, "tool", tool.id),
+    parentSpanId: id(common.runId, "model", tool.callId),
+    spanType: "tool_call",
+    toolName: tool.name,
+    createdAt: iso(tool.startedAt, turn),
+    latencyMs: Math.max(0, (tool.endedAt ?? 0) - (tool.startedAt ?? 0)),
+    input: shown(tool.input, config) ?? "",
+    output: shown(tool.output, config) ?? (tool.error ? "" : "(no output)"),
+    ...(tool.error ? { errorType: "tool_error", errorMessage: (config.content === "full" && shown(tool.output, config, 500)) || failureSummary(tool) } : {}),
+  };
+}
+
 /** Spans for one finished turn: one per model call, one per tool call, and a run end. Every span of a turn shares one run id. */
 export function turnSpans(session, turn, config) {
-  const runId = id(session.sessionId, turn.id);
-  const common = { runId, sessionId: session.sessionId, environment: config.environment, endUserId: config.endUserId, tags: ["claude-code", ...(config.repo ? [`repo:${config.repo}`] : []), ...(config.github ? [`github:${config.github}`] : []), ...config.tags], traceName: "Claude Code turn" };
+  const common = runFields(session, turn, config);
   const prompt = shown(turn.prompt, config) ?? "";
   const answer = shown(turn.answer, config) ?? "";
-  const iso = (time) => new Date(time ?? turn.startedAt ?? Date.now()).toISOString();
-  const spans = [];
-  turn.calls.forEach((call, index) => {
+  const spans = [
+    ...turn.calls.map((call, index) => modelSpan(common, turn, call, index, prompt, config)),
+    ...turn.tools.map((tool) => toolSpan(common, turn, tool, config)),
+  ];
+  // The run already ended when its own turn did.
+  if (!turn.follows) {
     spans.push({
       ...common,
-      spanId: id(runId, "model", call.id ?? index),
-      spanType: "llm_call",
-      createdAt: iso(call.startedAt),
-      latencyMs: Math.max(0, (call.endedAt ?? 0) - (call.startedAt ?? 0)),
-      modelId: call.model,
-      input: index === 0 ? prompt : `(step ${index + 1} of the turn)`,
-      output: shown(call.text, config) || (call.toolIds.length ? `(called ${call.toolIds.length} tool${call.toolIds.length === 1 ? "" : "s"})` : "(no text answer)"),
-      inputTokens: call.inputTokens,
-      outputTokens: call.outputTokens,
-      metadata: { source: "claude-code", cacheReadTokens: call.cacheReadTokens, cacheWriteTokens: call.cacheWriteTokens, stopReason: call.stopReason },
-    });
-  });
-  for (const tool of turn.tools) {
-    spans.push({
-      ...common,
-      spanId: id(runId, "tool", tool.id),
-      parentSpanId: id(runId, "model", tool.callId),
-      spanType: "tool_call",
-      toolName: tool.name,
-      createdAt: iso(tool.startedAt),
-      latencyMs: Math.max(0, (tool.endedAt ?? 0) - (tool.startedAt ?? 0)),
-      input: shown(tool.input, config) ?? "",
-      output: shown(tool.output, config) ?? (tool.error ? "" : "(no output)"),
-      ...(tool.error ? { errorType: "tool_error", errorMessage: (config.content === "full" && shown(tool.output, config, 500)) || failureSummary(tool) } : {}),
+      spanId: id(common.runId, "end"),
+      spanType: "run_end",
+      createdAt: iso(turn.endedAt, turn),
+      latencyMs: Math.max(0, (turn.endedAt ?? 0) - (turn.startedAt ?? 0)),
+      input: prompt,
+      output: answer || "(no text answer)",
     });
   }
-  spans.push({
-    ...common,
-    spanId: id(runId, "end"),
-    spanType: "run_end",
-    createdAt: iso(turn.endedAt),
-    latencyMs: Math.max(0, (turn.endedAt ?? 0) - (turn.startedAt ?? 0)),
-    input: prompt,
-    output: answer || "(no text answer)",
-  });
-  return spans.map((span) => Object.fromEntries(Object.entries(span).filter(([, value]) => value !== undefined)));
+  return withoutEmpty(spans);
+}
+
+/** Spans for one subagent model call and its tools, placed under the tool call that started the subagent. */
+export function agentCallSpans(session, { turn, toolId, call, index, prompt, tools }, config) {
+  const common = runFields(session, turn, config);
+  const model = modelSpan(common, turn, call, index, shown(prompt, config) ?? "", config);
+  model.metadata.subagent = true;
+  if (toolId) model.parentSpanId = id(common.runId, "tool", toolId);
+  return withoutEmpty([model, ...tools.map((tool) => toolSpan(common, turn, tool, config))]);
 }

@@ -45,11 +45,13 @@ By default only the shape of each turn is sent: model, tokens, cache split, timi
 
 With `content` set to `full`, that text is sent too, cut to `max_chars`. Before it leaves your machine, API keys, tokens, `PASSWORD=`/`SECRET=`-style values, passwords in connection strings and private keys are replaced with `[secret]`. Uncoil also masks emails, phone numbers and card numbers on arrival. This catches common patterns, not every secret, so leave full content off for work you do not want stored.
 
-Input tokens include cached tokens; the cache split is kept on each model call. Subagent work inside a turn is not sent as separate steps yet.
+Input tokens include cached tokens; the cache split is kept on each model call, with the part written for an hour when Claude Code records it.
+
+Subagents are part of the turn that started them. Their model calls and tool calls sit under the tool call that launched them, follow the same rules for hidden text, and count toward your plan's steps like any other. When a background subagent ends after its turn, the rest of its work is added to that turn after the next answer. Each model call is sent once, also when a session is resumed or forked. The calls Claude Code makes to summarize a conversation (`/compact`) are not included.
 
 ## How it works
 
-A `SessionStart` hook starts the browser sign-in when no key is set; a small background process waits for your approval and saves the key. A `Stop` hook reads the session transcript after each answer and sends the turns it has not sent before. It remembers sent turns in `~/.claude/uncoil-state`.
+A `SessionStart` hook starts the browser sign-in when no key is set; a small background process waits for your approval and saves the key. A `Stop` hook reads the session transcript and the files of its subagents after each answer and sends the turns it has not sent before. It remembers sent turns in `~/.claude/uncoil-state`.
 
 ## Test
 
