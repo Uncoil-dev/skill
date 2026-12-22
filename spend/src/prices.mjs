@@ -66,10 +66,13 @@ export function priceOf(model = "", promptTokens = 0) {
   return Object.hasOwn(PRICES, id) ? atSize(id, PRICES[id], promptTokens) : undefined;
 }
 
-/** Cache writes cost 1.25x the input price. */
+/** Cache writes cost 1.25x the input price, on Claude and from GPT-5.6 on. */
 export const CACHE_WRITE_FACTOR = 1.25;
 /** Writes kept for an hour cost 2x. */
 const LONG_CACHE_WRITE_FACTOR = 2;
+
+/** Older OpenAI models have no separate price for cache writes. */
+const writeFactorOf = (model) => (/^(o\d|gpt-5(?!\.[6-9]))/.test(model) ? 1 : CACHE_WRITE_FACTOR);
 
 /**
  * Cost of one model call in USD, or undefined for a model without a known price.
@@ -80,5 +83,5 @@ export function costOf(model, { input = 0, cacheRead = 0, cacheWrite = 0, cacheW
   const price = priceOf(model, input + cacheRead + cacheWrite);
   if (!price) return undefined;
   const [i, o, c] = price;
-  return (input * i + cacheRead * c + (cacheWrite - cacheWriteLong) * i * CACHE_WRITE_FACTOR + cacheWriteLong * i * LONG_CACHE_WRITE_FACTOR + output * o) / 1e6;
+  return (input * i + cacheRead * c + (cacheWrite - cacheWriteLong) * i * writeFactorOf(model) + cacheWriteLong * i * LONG_CACHE_WRITE_FACTOR + output * o) / 1e6;
 }

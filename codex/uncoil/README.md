@@ -55,9 +55,13 @@ Every trace carries the `codex` tag and the Codex session id, so a session reads
 
 By default prompts, answers, tool input and tool output are replaced with `[hidden: N characters]`; the model, tokens, timing, tool names and exit codes are still sent. With `content` set to `full`, the text is sent too, cut to `max_chars`, after API keys, tokens, `PASSWORD=`/`SECRET=`-style values, passwords in connection strings and private keys are replaced with `[secret]`. Uncoil also masks emails, phone numbers and card numbers on arrival. This catches common patterns, not every secret, so leave full content off for work you do not want stored.
 
+## Costs
+
+The plugin sends the input tokens of each turn with the part read from the prompt cache and the part written to it, and Uncoil prices each part at its own rate. Versions before 0.2.2 left those two counts out, so cached tokens were priced like new input. Turns that an older version already sent keep their old cost.
+
 ## Data
 
-Prompts, answers and tool inputs and outputs are sent to Uncoil. Uncoil removes obvious secrets and masks emails, phone numbers and card numbers, but do not trace sessions you do not want stored there. The plugin never blocks Codex: if Uncoil cannot be reached, the turn is retried after the next turn.
+With `content` set to `full`, prompts, answers and tool inputs and outputs are sent to Uncoil. Uncoil removes obvious secrets and masks emails, phone numbers and card numbers, but do not trace sessions you do not want stored there. The plugin never blocks Codex: if Uncoil cannot be reached, the turn is retried after the next turn.
 
 ## Develop
 

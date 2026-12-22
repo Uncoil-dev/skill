@@ -84,6 +84,24 @@ test("codex: cached tokens are split out of input and a repeated reading is not 
   assert.deepEqual([calls[0].input, calls[0].cacheRead, calls[0].output, calls[0].turn], [400, 600, 50, "list files"]);
 });
 
+test("codex: cache writes are split out of input, cost 25% more from GPT-5.6 on, and are not called a lapsed cache", () => {
+  const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} is not ${b}`);
+  const reading = (t, total) => ({ timestamp: t, type: "event_msg", payload: { type: "token_count", info: { last_token_usage: { input_tokens: 100_000, cached_input_tokens: 60_000, cache_write_input_tokens: 30_000, output_tokens: 1000 }, total_token_usage: { total_tokens: total } } } });
+  const text = jl(
+    { timestamp: "2026-12-02T09:00:00Z", type: "session_meta", payload: { id: "c1" } },
+    { timestamp: "2026-12-02T09:00:01Z", type: "event_msg", payload: { type: "task_started", turn_id: "t1" } },
+    { timestamp: "2026-12-02T09:00:01Z", type: "turn_context", payload: { model: "gpt-5.6-sol" } },
+    reading("2026-12-02T09:00:03Z", 101_000),
+    reading("2026-12-02T09:20:03Z", 202_000),
+  );
+  const calls = parseCodex(text).map((c) => ({ ...c, cost: costOf(c.model, c) }));
+  assert.deepEqual([calls[0].input, calls[0].cacheRead, calls[0].cacheWrite], [10_000, 60_000, 30_000]);
+  // gpt-5.6-sol: $5 in, $30 out, $0.5 cached, $6.25 cache write per million
+  near(calls[0].cost, 0.05 + 0.03 + 0.1875 + 0.03);
+  near(costOf("gpt-5.4", { cacheWrite: 1e5 }), 0.25);
+  assert.deepEqual(autopsy(calls).findings.filter((f) => f.kind === "cold-cache"), []);
+});
+
 test("end to end: reads both tools from disk, groups by day, repo and session", async () => {
   const home = mkdtempSync(join(tmpdir(), "spend-"));
   mkdirSync(join(home, ".claude", "projects", "shop"), { recursive: true });
@@ -121,7 +139,7 @@ test("send gives every call the id and start time the tracing plugins give it", 
   const plugin = { ...(await import(`${claudePlugin}/src/parse.mjs`)), ...(await import(`${claudePlugin}/src/send.mjs`)) };
   const codexPlugin = { ...(await import("../../codex/uncoil/src/parse.mjs")), ...(await import("../../codex/uncoil/src/send.mjs")) };
   const config = { content: "redacted", tags: [], maxChars: 100 };
-  const key = (span) => `${span.runId} ${span.spanId} ${span.createdAt} ${span.inputTokens} ${span.outputTokens}`;
+  const key = (span) => `${span.runId} ${span.spanId} ${span.createdAt} ${span.inputTokens} ${span.metadata.cacheReadTokens} ${span.metadata.cacheWriteTokens} ${span.outputTokens}`;
   const models = (spans) => spans.filter((span) => span.spanType === "llm_call").map(key).sort();
 
   const agentUse = { content: [{ type: "tool_use", id: "t1", name: "Agent", input: {} }], stop_reason: "tool_use" };
@@ -139,6 +157,7 @@ test("send gives every call the id and start time the tracing plugins give it", 
   const codexSession = codexPlugin.parseTranscript(codexText);
   const codexSpans = spansFor(parseCodex(codexText));
   assert.ok(codexSpans.length > 0);
+  assert.ok([...mine, ...codexSpans].every((span) => span.latencyMs >= 0), "Uncoil refuses a step without a duration");
   assert.deepEqual(models(codexSpans), models(codexSession.turns.filter((turn) => turn.done).flatMap((turn) => codexPlugin.turnSpans(codexSession, turn, config))));
   assert.equal(spansFor(parseCodex(codexText.split("\n").filter((line) => !line.includes("task_complete")).join("\n")), 0).length, 0, "an unfinished Codex turn waits");
 });

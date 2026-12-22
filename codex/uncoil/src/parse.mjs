@@ -23,6 +23,16 @@ function ms(timestamp) {
   return Number.isNaN(value) ? undefined : value;
 }
 
+const count = (value) => (Number.isFinite(value) && value > 0 ? value : 0);
+
+/** One token reading. Codex counts tokens read from and written to the prompt cache inside `input_tokens`, so they are parts of it and never added to it. */
+function readUsage(usage) {
+  const input = count(usage.input_tokens);
+  const cacheRead = Math.min(input, count(usage.cached_input_tokens));
+  const cacheWrite = Math.min(input - cacheRead, count(usage.cache_write_input_tokens));
+  return { input, cacheRead, cacheWrite, output: count(usage.output_tokens) };
+}
+
 export function parseTranscript(text) {
   const lines = [];
   for (const raw of text.split("\n")) {
@@ -49,7 +59,7 @@ export function parseTranscript(text) {
       continue;
     }
     if (line.type === "event_msg" && p.type === "task_started") {
-      turn = { id: p.turn_id ?? `turn-${turns.length + 1}`, startedAt: at, endedAt: at, model: undefined, prompt: "", answer: "", tools: [], inputTokens: 0, outputTokens: 0, done: false };
+      turn = { id: p.turn_id ?? `turn-${turns.length + 1}`, startedAt: at, endedAt: at, model: undefined, prompt: "", answer: "", tools: [], inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, done: false };
       turns.push(turn);
       continue;
     }
@@ -64,8 +74,11 @@ export function parseTranscript(text) {
       else if (p.type === "token_count" && p.info?.last_token_usage) {
         const total = p.info.total_token_usage?.total_tokens ?? 0;
         if (total === 0 || total !== lastTotal) {
-          turn.inputTokens += p.info.last_token_usage.input_tokens ?? 0;
-          turn.outputTokens += p.info.last_token_usage.output_tokens ?? 0;
+          const usage = readUsage(p.info.last_token_usage);
+          turn.inputTokens += usage.input;
+          turn.outputTokens += usage.output;
+          turn.cacheReadTokens += usage.cacheRead;
+          turn.cacheWriteTokens += usage.cacheWrite;
         }
         lastTotal = total;
       } else if (/_end$/.test(p.type ?? "") && p.call_id) {

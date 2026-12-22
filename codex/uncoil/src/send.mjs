@@ -86,7 +86,8 @@ export function turnSpans(session, turn, config) {
       output: answer || "(no text answer)",
       inputTokens: turn.inputTokens,
       outputTokens: turn.outputTokens,
-      metadata: { source: "codex", provider: session.provider },
+      // Both are part of inputTokens. Uncoil prices them at the model's cache rates.
+      metadata: { source: "codex", provider: session.provider, cacheReadTokens: turn.cacheReadTokens, cacheWriteTokens: turn.cacheWriteTokens },
     },
   ];
   turn.tools.forEach((tool, index) => {

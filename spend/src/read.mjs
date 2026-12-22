@@ -62,7 +62,7 @@ export function parseClaude(text, file = "", agents = []) {
   return out;
 }
 
-/** One rollout file from Codex. `input_tokens` there includes cached tokens, so the cached part is split out. */
+/** One rollout file from Codex. `input_tokens` there includes tokens read from and written to the cache, so both are split out. */
 export function parseCodex(text, file = "") {
   const out = [];
   let sessionId = basename(file, ".jsonl");
@@ -95,10 +95,12 @@ export function parseCodex(text, file = "") {
       if (total !== 0 && total === lastTotal) continue; // the same reading logged twice
       lastTotal = total;
       const u = p.info.last_token_usage;
-      const cached = u.cached_input_tokens ?? 0;
+      const promptTokens = u.input_tokens ?? 0;
+      const cacheRead = Math.min(promptTokens, u.cached_input_tokens ?? 0);
+      const cacheWrite = Math.min(promptTokens - cacheRead, u.cache_write_input_tokens ?? 0);
       const at = Date.parse(line.timestamp);
       if (Number.isNaN(at)) continue;
-      out.push({ tool: "codex", sessionId, callId: `${turnId ?? "t"}-${out.length}`, turnId, turn: turnLabel, cwd, model, at, startedAt, agent: false, complete: false, input: Math.max(0, (u.input_tokens ?? 0) - cached), cacheRead: cached, cacheWrite: 0, output: u.output_tokens ?? 0 });
+      out.push({ tool: "codex", sessionId, callId: `${turnId ?? "t"}-${out.length}`, turnId, turn: turnLabel, cwd, model, at, startedAt, agent: false, complete: false, input: promptTokens - cacheRead - cacheWrite, cacheRead, cacheWrite, output: u.output_tokens ?? 0 });
     }
   }
   return out;

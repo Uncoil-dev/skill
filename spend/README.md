@@ -26,7 +26,7 @@ Most tools stop at "you spent $X on Tuesday". This one also says what in a sessi
 
 | Finding | What it means |
 | --- | --- |
-| `cold-cache` | You came back after more than 5 idle minutes, the prompt cache had expired, and the whole context was written again. The cost shown is the extra over a cache read. |
+| `cold-cache` | Claude Code only. You came back after more than 5 idle minutes, the prompt cache had expired, and the whole context was written again. The cost shown is the extra over a cache read. |
 | `big-context` | Calls that ran with over 150k tokens of context. Each one re-reads all of it. |
 | `subagents` | Subagents made up a quarter or more of the session. |
 
@@ -48,7 +48,7 @@ The repo is the folder that holds `.git` above the session's working folder.
 
 ## Prices
 
-Costs use list prices per model, with cache reads at the cached price and cache writes at 1.25x the input price, or 2x when they are kept for an hour. Models that charge more for long prompts are priced that way. Fast mode is priced at the normal rate. On a subscription plan you pay less than shown. A model without a confirmed price shows as unknown, is named, and is left out of the total. Subagent calls are included.
+Costs use list prices per model, with cache reads at the cached price and cache writes at 1.25x the input price, or 2x when Claude keeps them for an hour. OpenAI models before GPT-5.6 have no extra charge for cache writes. Models that charge more for long prompts are priced that way. Fast mode is priced at the normal rate. On a subscription plan you pay less than shown. A model without a confirmed price shows as unknown, is named, and is left out of the total. Subagent calls are included.
 
 ## Send to Uncoil (optional)
 

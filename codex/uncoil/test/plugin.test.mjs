@@ -33,6 +33,21 @@ test("builds model, tool and end spans that share one run", () => {
   assert.equal(spans[0].environment, "dev");
 });
 
+test("sends the cached part of the input, so it is not priced as new input", () => {
+  const line = (type, payload) => JSON.stringify({ timestamp: "2026-06-03T10:00:00.000Z", type, payload });
+  const reading = (last, total) => line("event_msg", { type: "token_count", info: { last_token_usage: last, total_token_usage: { total_tokens: total } } });
+  const spanOf = (...readings) => {
+    const session = parseTranscript([line("session_meta", { id: "s" }), line("event_msg", { type: "task_started", turn_id: "t" }), ...readings].join("\n"));
+    return turnSpans(session, session.turns[0], base)[0];
+  };
+  const tokens = (span) => [span.inputTokens, span.metadata.cacheReadTokens, span.metadata.cacheWriteTokens];
+
+  const two = spanOf(reading({ input_tokens: 1000, cached_input_tokens: 0, cache_write_input_tokens: 900, output_tokens: 5 }, 1005), reading({ input_tokens: 1200, cached_input_tokens: 900, cache_write_input_tokens: 200, output_tokens: 5 }, 2210));
+  assert.deepEqual(tokens(two), [2200, 900, 1100], "cached tokens stay inside the input count");
+  assert.deepEqual(tokens(spanOf(reading({ input_tokens: 50, output_tokens: 5 }, 55))), [50, 0, 0], "older Codex versions report no cache counts");
+  assert.deepEqual(tokens(spanOf(reading({ input_tokens: 50, cached_input_tokens: 80, cache_write_input_tokens: 80 }, 55))), [50, 50, 0], "the cached part is never more than the input");
+});
+
 test("sends only finished turns, and never sends a turn twice", async () => {
   const dir = mkdtempSync(join(tmpdir(), "uncoil-"));
   const calls = [];

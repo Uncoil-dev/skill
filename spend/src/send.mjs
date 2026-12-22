@@ -25,8 +25,12 @@ export function spansFor(calls, now = Date.now()) {
     const runId = id(c.sessionId, c.turnId ?? "none");
     const base = { runId, sessionId: c.sessionId, tags: [c.tool === "codex" ? "codex" : "claude-code", `repo:${c.repo}`, "uncoil-spend"], traceName: c.tool === "codex" ? "Codex turn" : "Claude Code turn", spanType: "llm_call", modelId: c.model, input: "[not sent]", output: "[not sent]" };
     if (c.tool === "codex") {
-      const t = codex.get(runId) ?? { ...base, spanId: id(runId, "model"), createdAt: new Date(c.startedAt ?? c.at).toISOString(), inputTokens: 0, outputTokens: 0 };
-      t.inputTokens += c.input + c.cacheRead;
+      const t = codex.get(runId) ?? { ...base, spanId: id(runId, "model"), createdAt: new Date(c.startedAt ?? c.at).toISOString(), latencyMs: 0, inputTokens: 0, outputTokens: 0, metadata: { source: "uncoil-spend", cacheReadTokens: 0, cacheWriteTokens: 0 } };
+      // Uncoil refuses a step without a duration. The last token reading is the closest thing here to the end of the turn.
+      t.latencyMs = Math.max(t.latencyMs, c.at - (c.startedAt ?? c.at));
+      t.inputTokens += c.input + c.cacheRead + c.cacheWrite;
+      t.metadata.cacheReadTokens += c.cacheRead;
+      t.metadata.cacheWriteTokens += c.cacheWrite;
       t.outputTokens += c.output;
       codex.set(runId, t);
       continue;

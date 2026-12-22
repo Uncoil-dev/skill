@@ -33,12 +33,12 @@ export function autopsy(calls) {
   const total = sum(calls, (c) => c.cost ?? 0);
   const findings = [];
 
-  // Cache rebuilds: the prompt cache expires after about five idle minutes, then the whole context is written again.
+  // Cache rebuilds: Claude's prompt cache expires after about five idle minutes, then the whole context is written again. OpenAI keeps its cache longer.
   const cold = [];
   mine.forEach((c, i) => {
     const gap = i ? c.at - mine[i - 1].at : 0;
     const price = priceOf(c.model, contextOf(c));
-    if (!price || gap <= CACHE_TTL_MS || c.cacheWrite < COLD_MIN_WRITE) return;
+    if (c.tool === "codex" || !price || gap <= CACHE_TTL_MS || c.cacheWrite < COLD_MIN_WRITE) return;
     const wasted = (c.cacheWrite * (price[0] * CACHE_WRITE_FACTOR - price[2])) / 1e6;
     cold.push({ at: c.at, gapMin: Math.round(gap / 60000), tokens: c.cacheWrite, wasted });
   });
