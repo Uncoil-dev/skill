@@ -13,7 +13,10 @@ const listen = (handler) => new Promise((done) => {
   server.listen(0, "127.0.0.1", () => done(server.address().port));
 });
 const sent = [];
+let opensAt;
 const sink = await listen((q, r, body) => {
+  opensAt ??= Date.now() + 3000;
+  if (Date.now() < opensAt) return r.writeHead(429, { "retry-after": "4" }).end();
   sent.push({ at: Date.now(), ...JSON.parse(body) });
   r.writeHead(202).end("{}");
 });
@@ -42,12 +45,12 @@ type="command"
 command='node "${resolve("codex/uncoil/src/hook.mjs")}"'
 `);
 const env = { ...process.env, CODEX_HOME: home, HOME: home, USERPROFILE: home, UNCOIL_API_KEY: "k", UNCOIL_HOST: `http://127.0.0.1:${sink}` };
-const codex = spawn(process.env.CODEX || "codex", ["exec", "--skip-git-repo-check", "--dangerously-bypass-hook-trust", "say hello"], { cwd: project, env, shell: process.platform === "win32", stdio: ["ignore", "pipe", "pipe"] });
+const codex = spawn(process.env.CODEX || "codex", ["exec", "--skip-git-repo-check", "--dangerously-bypass-hook-trust", "hello"], { cwd: project, env, shell: process.platform === "win32", stdio: ["ignore", "pipe", "pipe"] });
 let out = "";
 for (const stream of [codex.stdout, codex.stderr]) stream.on("data", (chunk) => (out += chunk));
 const code = await new Promise((done) => codex.on("exit", done));
 const ended = Date.now();
-await new Promise((done) => setTimeout(done, 6000));
+await new Promise((done) => setTimeout(done, 12000));
 console.log(out.slice(-1500));
 console.log(`${process.platform}: codex exit ${code}`);
 for (const span of sent) console.log(span.spanType, span.inputTokens ?? "", `${span.at - ended} ms after Codex ended`);
