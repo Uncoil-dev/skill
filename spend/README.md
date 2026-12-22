@@ -58,6 +58,8 @@ UNCOIL_API_KEY=uncoil_sk_live_... npx uncoil-spend --send --days 30
 
 This sends model, token counts, timing, session id and the repo folder name, so your history shows on the [Costs page](https://www.uncoil.dev/docs) split by repo and session. Prompts, answers and code are never sent. It uses the same ids and start times as the [Claude Code](../claude-code/uncoil-tracing) and [Codex](../codex/uncoil) tracing plugins, so a turn a plugin already sent shows once on the Costs page. A reply or Codex turn that is still being written is left out until it is finished.
 
+Claude Code plugin 0.3.1 and older stored replies to background subagents, and history copied into a forked session, under other ids. The tool finds those in the plugin's own list of sent turns (`~/.claude/uncoil-state`) and leaves them out. Without that list, for example on another computer, they can be stored twice.
+
 ## Test
 
 ```bash

@@ -45,6 +45,29 @@ const label = (content) => {
   return text.replace(/\s+/g, " ").trim().slice(0, 70);
 };
 
+/** The turns the Claude Code plugin has sent from this computer. */
+function pluginTurns(home) {
+  const dir = join(home, ".claude", "uncoil-state");
+  const sent = new Set();
+  let names = [];
+  try {
+    names = readdirSync(dir);
+  } catch {
+    // the plugin has not run here
+  }
+  for (const name of names) {
+    if (!/^[0-9a-f]{32}\.json$/.test(name)) continue;
+    try {
+      const state = JSON.parse(readFileSync(join(dir, name), "utf8"));
+      // The oldest versions saved only the list.
+      for (const turnId of Array.isArray(state) ? state : (state.turns ?? [])) sent.add(turnId);
+    } catch {
+      // an unreadable file is skipped
+    }
+  }
+  return sent;
+}
+
 /** One session from Claude Code and its subagents, read the way the tracing plugin reads it, so both give a call the same ids and start time. */
 export function parseClaude(text, file = "", agents = []) {
   const session = parseTranscript(text, agents);
@@ -55,7 +78,11 @@ export function parseClaude(text, file = "", agents = []) {
     const cacheWrite = call.cacheWriteTokens;
     const at = call.endedAt;
     if (call.model === "<synthetic>" || at === undefined) return;
-    out.push({ tool: "claude", sessionId: owner.sessionId ?? session.sessionId ?? basename(file, ".jsonl"), callId: call.id, turnId: owner.id, turn: label(owner.prompt), cwd: call.cwd, model: call.model ?? "unknown", at, startedAt: call.startedAt, agent, complete, input: call.inputTokens - cacheRead - cacheWrite, cacheRead, cacheWrite, cacheWriteLong: call.cacheWriteLongTokens, output: call.outputTokens });
+    const fileSession = session.sessionId ?? basename(file, ".jsonl");
+    const sessionId = owner.sessionId ?? fileSession;
+    // Plugin 0.3.1 and older sent these under the turn and session they were read from.
+    const moved = Boolean(turn.follows) || sessionId !== fileSession;
+    out.push({ tool: "claude", sessionId, moved, readFrom: agent ? undefined : turn.id, callId: call.id, turnId: owner.id, turn: label(owner.prompt), cwd: call.cwd, model: call.model ?? "unknown", at, startedAt: call.startedAt, agent, complete, input: call.inputTokens - cacheRead - cacheWrite, cacheRead, cacheWrite, cacheWriteLong: call.cacheWriteLongTokens, output: call.outputTokens });
   };
   for (const turn of session.turns) for (const call of turn.calls) add(turn, call, false, Boolean(call.stopReason) || turn.done || call !== turn.calls.at(-1));
   for (const { turn, call, complete } of session.agentCalls) add(turn, call, true, complete);
@@ -107,7 +134,8 @@ export function parseCodex(text, file = "") {
 export function readAll({ home = homedir(), tool = "all", since = 0 } = {}) {
   const calls = [];
   const sources = [];
-  const seen = new Set();
+  const seen = new Map();
+  const sentTurns = pluginTurns(home);
   if (tool !== "codex") sources.push([join(process.env.CLAUDE_CONFIG_DIR || join(home, ".claude"), "projects"), parseClaude]);
   if (tool !== "claude") sources.push([join(process.env.CODEX_HOME || join(home, ".codex"), "sessions"), parseCodex]);
   for (const [dir, parse] of sources) {
@@ -120,8 +148,10 @@ export function readAll({ home = homedir(), tool = "all", since = 0 } = {}) {
         for (const call of parse(readFileSync(file, "utf8"), file, agents)) {
           // A forked session starts with a copy of the first one's calls.
           if (parse === parseClaude) {
-            if (seen.has(call.callId)) continue;
-            seen.add(call.callId);
+            const first = seen.get(call.callId);
+            if ((first || call.moved) && sentTurns.has(call.readFrom)) (first ?? call).alreadySent = true;
+            if (first) continue;
+            seen.set(call.callId, call);
           }
           calls.push(call);
         }
