@@ -30,7 +30,7 @@ const TIME_BUDGET_MS = 20_000;
 // After Uncoil could not be reached, nothing is tried again for this long.
 const DOWN_PAUSE_MS = 60_000;
 
-/** Sends every finished turn that has not been sent yet. Returns when to try again if Uncoil or the time budget stopped it early. Never throws. */
+/** Sends every finished turn up to the one in `input` that has not been sent yet; later ones may have other settings. `deps.goOn` can end it early. Returns when to try again if Uncoil or the time budget stopped it early. Never throws. */
 export async function run(input, config = loadConfig(), deps = {}) {
   const log = (...args) => config.debug && console.error("[uncoil-codex]", ...args);
   if (!config.enabled) return log("turned off");
@@ -52,9 +52,12 @@ export async function run(input, config = loadConfig(), deps = {}) {
     return state.pausedUntil;
   }
   state.pausedUntil = 0;
+  const goOn = deps.goOn ?? (() => true);
   const deadline = now() + (deps.timeBudgetMs ?? TIME_BUDGET_MS);
 
-  const pending = session.turns.filter((turn) => turn.done && !state.turns.has(turn.id)).map((turn) => ({ id: turn.id, spans: turnSpans(session, turn, config) }));
+  const last = session.turns.findIndex((turn) => turn.id === input.turn_id);
+  const turns = last < 0 ? session.turns : session.turns.slice(0, last + 1);
+  const pending = turns.filter((turn) => turn.done && !state.turns.has(turn.id)).map((turn) => ({ id: turn.id, spans: turnSpans(session, turn, config) }));
   const queue = pending.flatMap((item) => item.spans).filter((span) => !state.spans.has(span.spanId));
   // Spans that got no answer before go last, so a few that Uncoil cannot store never hold up the rest.
   queue.sort((a, b) => state.missed.has(a.spanId) - state.missed.has(b.spanId));
@@ -62,7 +65,7 @@ export async function run(input, config = loadConfig(), deps = {}) {
   // A worker stops at a span that got no usable answer. One bad span leaves the others sending, a server that is down stops all.
   let misses = 0;
   const worker = async () => {
-    while (queue.length && !state.pausedUntil && misses < IN_FLIGHT && now() < deadline) {
+    while (queue.length && !state.pausedUntil && misses < IN_FLIGHT && now() < deadline && goOn()) {
       const span = queue.shift();
       const result = await postSpan(config, span, deps);
       if (result === "sent") {

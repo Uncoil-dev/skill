@@ -344,7 +344,7 @@ test("the last turn is tried again after a rate limit, and not after Uncoil refu
       stored.push(JSON.parse(init.body).spanId);
       return { ok: true, status: 202 };
     };
-    await sendAfterTurn({ transcript_path: path, turn_id: "t" }, { ...base, stateDir }, { fetchImpl });
+    await sendAfterTurn({ transcript_path: path, turn_id: "t" }, () => ({ ...base, stateDir }), { fetchImpl });
     return { count, stored };
   };
   const limited = await attempt({ ok: false, status: 429, headers: new Headers({ "retry-after": "1" }) });
@@ -353,33 +353,95 @@ test("the last turn is tried again after a rate limit, and not after Uncoil refu
   assert.equal((await attempt({ ok: false, status: 400 })).count, 2);
 });
 
-test("one process per session keeps trying: a newer turn is left to it and still goes out once", async () => {
+test("one process per session keeps trying: the newest takes over and every turn goes out once", async () => {
   const stateDir = mkdtempSync(join(tmpdir(), "uncoil-"));
   const path = join(stateDir, "s.jsonl");
-  const turn = (name) => event("task_started", { turn_id: name }) + event("task_complete", { turn_id: name });
-  const config = { ...base, stateDir };
   const stored = [];
   let refused = 0;
   let open = false;
   const fetchImpl = async (url, init) => {
-    if (!open) return { ok: false, status: 429, headers: new Headers({ "retry-after": "1" }), refused: refused++ };
+    if (!open) {
+      refused++;
+      return { ok: false, status: 429, headers: new Headers({ "retry-after": "1" }) };
+    }
     stored.push(JSON.parse(init.body).spanId);
     return { ok: true, status: 202 };
   };
-  const timing = { fetchImpl, giveUpMs: 5000, beatMs: 50 };
-  writeFileSync(path, turn("t0"));
-  let holding = true;
-  const holder = sendAfterTurn({ transcript_path: path, turn_id: "t0" }, config, timing).then(() => (holding = false));
-  await until(() => refused > 0);
-  for (const name of ["t1", "t2", "t3"]) {
-    appendFileSync(path, turn(name));
-    await sendAfterTurn({ transcript_path: path, turn_id: name }, config, timing);
-    assert.ok(holding, "the newer one stops while the first keeps trying");
+  writeFileSync(path, "");
+  const running = new Set();
+  const all = [];
+  for (const name of ["t0", "t1", "t2", "t3"]) {
+    appendFileSync(path, event("task_started", { turn_id: name }) + event("task_complete", { turn_id: name }));
+    running.add(name);
+    all.push(sendAfterTurn({ transcript_path: path, turn_id: name }, () => ({ ...base, stateDir }), { fetchImpl, giveUpMs: 8000, beatMs: 50 }).then(() => running.delete(name)));
+    await until(() => running.size === 1 && refused > 0);
+    assert.deepEqual([...running], [name], "the older one stops");
   }
   open = true;
-  await holder;
+  await Promise.all(all);
   assert.equal(stored.length, 8);
   assert.equal(new Set(stored).size, 8);
+});
+
+test("a process never sends a turn that is newer than its own, which may have other settings", async () => {
+  const stateDir = mkdtempSync(join(tmpdir(), "uncoil-"));
+  const path = join(stateDir, "s.jsonl");
+  const turn = (name) => event("task_started", { turn_id: name }) + event("user_message", { message: name }) + event("task_complete", { turn_id: name });
+  writeFileSync(path, turn("older") + turn("newer"));
+  const sent = [];
+  await run({ transcript_path: path, turn_id: "older" }, { ...base, stateDir }, { fetchImpl: async (url, init) => ({ ok: true, status: 202, sent: sent.push(JSON.parse(init.body).input) }) });
+  assert.deepEqual(sent, ["older", "older"]);
+});
+
+test("after a switch from full to hidden text nothing that is still unsent shows its text", async () => {
+  for (const change of ["file", "variable"]) {
+    let open = false;
+    let refused = 0;
+    const sent = [];
+    const server = http.createServer((request, response) => {
+      let body = "";
+      request.on("data", (chunk) => (body += chunk)).on("end", () => {
+        if (!open) {
+          refused++;
+          return response.writeHead(429, { "retry-after": "2" }).end();
+        }
+        sent.push(body);
+        response.writeHead(202).end("{}");
+      });
+    });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      const home = mkdtempSync(join(tmpdir(), "home-"));
+      const path = join(home, "s.jsonl");
+      const settings = (content) => writeFileSync(join(home, ".codex", "uncoil.json"), JSON.stringify({ content }));
+      mkdirSync(join(home, ".codex"));
+      writeFileSync(path, "");
+      const env = { ...process.env, HOME: home, USERPROFILE: home, UNCOIL_API_KEY: "k", UNCOIL_HOST: `http://127.0.0.1:${server.address().port}` };
+      delete env.UNCOIL_CODEX_CONTENT;
+      const turn = async (name, extra) => {
+        appendFileSync(path, event("task_started", { turn_id: name }) + event("user_message", { message: "PROMPTTEXT" }));
+        await new Promise((resolve) => {
+          const child = spawn(process.execPath, [join(import.meta.dirname, "..", "src", "hook.mjs")], { env: { ...env, ...extra }, stdio: ["pipe", "ignore", "ignore"] });
+          child.on("exit", resolve);
+          child.stdin.end(JSON.stringify({ transcript_path: path, turn_id: name, cwd: home }));
+        });
+        appendFileSync(path, event("task_complete", { turn_id: name }));
+      };
+      if (change === "file") settings("full");
+      await turn("a", change === "variable" ? { UNCOIL_CODEX_CONTENT: "full" } : {});
+      await until(() => refused > 0);
+      assert.ok(refused > 0);
+      if (change === "file") settings("redacted");
+      await turn("b", change === "variable" ? { UNCOIL_CODEX_CONTENT: "redacted" } : {});
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      open = true;
+      await until(() => sent.length >= 4);
+      assert.equal(sent.length, 4);
+      assert.ok(!sent.join().includes("PROMPTTEXT"), change);
+    } finally {
+      server.close();
+    }
+  }
 });
 
 test("a turn left at the last moment is not forgotten", async () => {
@@ -395,7 +457,7 @@ test("a turn left at the last moment is not forgotten", async () => {
   await Promise.all(Array.from({ length: 40 }, async (_, i) => {
     await new Promise((resolve) => setTimeout(resolve, i * 23));
     appendFileSync(path, event("task_started", { turn_id: `t${i}` }) + event("task_complete", { turn_id: `t${i}` }));
-    await sendAfterTurn({ transcript_path: path, turn_id: `t${i}` }, { ...base, stateDir }, { fetchImpl, beatMs: 10 });
+    await sendAfterTurn({ transcript_path: path, turn_id: `t${i}` }, () => ({ ...base, stateDir }), { fetchImpl, beatMs: 10 });
   }));
   assert.equal(stored.length, 80);
   assert.equal(new Set(stored).size, 80);
@@ -408,7 +470,7 @@ test("a lock left behind never blocks a turn, also with a date in the future or 
     writeFileSync(path, event("task_started", { turn_id: "t" }) + event("task_complete", { turn_id: "t" }));
     leave(`${stateFile({ stateDir }, path)}.lock`);
     let count = 0;
-    await sendAfterTurn({ transcript_path: path, turn_id: "t" }, { ...base, stateDir }, { fetchImpl: async () => ({ ok: true, status: 202, count: count++ }), staleMs: 300 });
+    await sendAfterTurn({ transcript_path: path, turn_id: "t" }, () => ({ ...base, stateDir }), { fetchImpl: async () => ({ ok: true, status: 202, count: count++ }), staleMs: 300 });
     assert.equal(count, 2);
   }
 });

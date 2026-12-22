@@ -1,7 +1,7 @@
 // Runs next to Codex, started by the Stop hook. Codex writes a turn's end mark only after its Stop hooks return,
 // and another Stop hook can still make the same turn go on, so the turn is sent once the mark is there.
 import { randomUUID } from "node:crypto";
-import { closeSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { loadConfig } from "./config.mjs";
 import { run, stateFile } from "./hook.mjs";
@@ -61,18 +61,38 @@ const read = (path) => {
 };
 
 /**
- * Takes the lock of a session, so one process at a time sends it and no step goes out twice. The holder keeps changing
- * the file. Returns "busy" when `leave()` left a note and another holder was then seen at work. A lock that
- * stays the same was left by a process that was stopped, whatever its date says, and is replaced.
- * Returns undefined when the lock can be neither taken nor replaced.
+ * Says whether this process is the newest one of its session. The newest writes when its hook ran (the size of the
+ * transcript then) and a random id to a note. The others see a later one there and stop, so what is still unsent goes out
+ * with the newest settings.
  */
-async function takeLock(path, leave, { staleMs, beatMs }) {
+function claim(note, path, from) {
+  const mine = [from, randomUUID()];
+  const later = ([size, name]) => size > mine[0] || (size === mine[0] && name > mine[1]);
+  return () => {
+    const [size, name = ""] = (read(note) ?? "").split(" ");
+    if (name === mine[1]) return true;
+    try {
+      // A note from beyond the end of the file is about an earlier, longer version of it.
+      if (Number(size) <= statSync(path).size && later([Number(size), name])) return false;
+      writeFileSync(note, mine.join(" "));
+    } catch {
+      // written at the next look
+    }
+    return true;
+  };
+}
+
+/**
+ * Takes the lock of a session, so one process at a time sends it and no step goes out twice. The holder keeps changing
+ * the file. A lock that stays the same was left by a process that was stopped, whatever its date says, and is replaced.
+ * Returns undefined when `newest()` ends the wait, or when the lock can be neither taken nor replaced.
+ */
+async function takeLock(path, newest, { staleMs, beatMs }) {
   const token = randomUUID();
   const deadline = performance.now() + 2 * staleMs;
-  let noted = false;
   let last;
   let since;
-  while (performance.now() < deadline) {
+  while (newest() && performance.now() < deadline) {
     try {
       writeFileSync(path, token, { flag: "wx" });
       let beats = 0;
@@ -99,11 +119,8 @@ async function takeLock(path, leave, { staleMs, beatMs }) {
       // Windows answers with one of the last three while the old file is still being deleted.
       if (!["EEXIST", "EPERM", "EACCES", "EBUSY"].includes(error.code)) return undefined;
     }
-    // The note comes first: a holder that changes the lock after it will still read it.
-    const first = !noted && (noted = leave());
     const now = read(path);
-    if (first || since === undefined || now !== last) {
-      if (noted && !first && since !== undefined && now !== undefined && last !== undefined) return "busy";
+    if (since === undefined || now !== last) {
       last = now;
       since = performance.now();
     } else if (now !== undefined && performance.now() - since > staleMs) {
@@ -120,52 +137,45 @@ async function takeLock(path, leave, { staleMs, beatMs }) {
 }
 
 /**
- * Sends the session once the turn ended, and tries again after a rate limit or a lost connection. One process per session
- * does that: a newer one leaves a note and stops, and the one at work then sends that turn too, with the full time to try.
+ * Sends the session up to this turn once the turn ended, and tries again after a rate limit or a lost connection. One
+ * process per session does that: the newest takes over what an older one could not send yet. `load` gives the settings and
+ * is called before every try, so a changed settings file counts at once.
  */
-export async function sendAfterTurn(job, config, { giveUpMs = GIVE_UP_MS, staleMs = STALE_LOCK_MS, beatMs = 1000, ...deps } = {}) {
-  await waitForEnd(job, giveUpMs);
+export async function sendAfterTurn(job, load, { giveUpMs = GIVE_UP_MS, staleMs = STALE_LOCK_MS, beatMs = 1000, ...deps } = {}) {
+  let from = job.from;
   try {
-    mkdirSync(config.stateDir, { recursive: true });
+    from ??= statSync(job.transcript_path).size;
+  } catch {
+    return;
+  }
+  await waitForEnd(job, giveUpMs);
+  const { stateDir } = load();
+  try {
+    mkdirSync(stateDir, { recursive: true });
   } catch {
     // sending works without saved state
   }
-  const file = stateFile(config, job.transcript_path);
-  const note = `${file}.note`;
-  const leave = () => {
-    try {
-      writeFileSync(note, randomUUID());
-      return true;
-    } catch {
-      return false;
+  const file = stateFile({ stateDir }, job.transcript_path);
+  const newest = claim(`${file}.note`, job.transcript_path, from);
+  const lock = await takeLock(`${file}.lock`, newest, { staleMs, beatMs });
+  if (!newest()) return;
+  // Without a lock there is one try, because several processes could be here.
+  if (!lock) return void (await run(job, load(), { ...deps, goOn: newest }));
+  const goOn = () => newest() && lock.mine();
+  const deadline = performance.now() + giveUpMs;
+  try {
+    while (goOn()) {
+      const again = await run(job, load(), { ...deps, goOn });
+      const until = again ? performance.now() + Math.max(0, again - Date.now()) : Infinity;
+      if (until > deadline) return;
+      while (performance.now() < until && goOn()) await sleep(Math.min(500, Math.max(0, until - performance.now())));
     }
-  };
-  for (;;) {
-    const lock = await takeLock(`${file}.lock`, leave, { staleMs, beatMs });
-    if (lock === "busy") return;
-    // Without a lock there is one try, because several processes could be here.
-    if (!lock) return void (await run(job, config, deps));
-    let seen;
-    let deadline;
-    try {
-      do {
-        const latest = read(note);
-        if (deadline === undefined || latest !== seen) deadline = performance.now() + giveUpMs;
-        seen = latest;
-        const again = await run(job, config, deps);
-        const wait = again ? Math.max(0, again - Date.now()) : Infinity;
-        if (performance.now() + wait > deadline) break;
-        await sleep(wait);
-      } while (lock.mine());
-    } finally {
-      lock.release();
-    }
-    // A turn left here after the last read would have nobody else to send it.
-    if (read(note) === seen) return;
+  } finally {
+    lock.release();
   }
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const job = JSON.parse(process.argv[2]);
-  await sendAfterTurn(job, loadConfig({ cwd: job.cwd })).catch(() => {});
+  await sendAfterTurn(job, () => loadConfig({ cwd: job.cwd })).catch(() => {});
 }
