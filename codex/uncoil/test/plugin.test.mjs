@@ -1,8 +1,10 @@
+import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import http from "node:http";
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../src/config.mjs";
@@ -442,6 +444,29 @@ test("after a switch from full to hidden text nothing that is still unsent shows
       server.close();
     }
   }
+});
+
+test("a process that is overtaken just as it gets the lock gives it back", async () => {
+  const stateDir = mkdtempSync(join(tmpdir(), "uncoil-"));
+  const path = join(stateDir, "s.jsonl");
+  writeFileSync(path, event("task_started", { turn_id: "t" }) + event("task_complete", { turn_id: "t" }));
+  const file = stateFile({ stateDir }, path);
+  const write = fs.writeFileSync;
+  fs.writeFileSync = (to, ...rest) => {
+    write(to, ...rest);
+    if (to === `${file}.lock`) write(`${file}.note`, `${fs.statSync(path).size} zzz`);
+  };
+  syncBuiltinESMExports();
+  let count = 0;
+  try {
+    await sendAfterTurn({ transcript_path: path, turn_id: "t" }, () => ({ ...base, stateDir }), { fetchImpl: async () => ({ ok: true, status: 202, count: count++ }), beatMs: 10 });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  } finally {
+    fs.writeFileSync = write;
+    syncBuiltinESMExports();
+  }
+  assert.equal(count, 0);
+  assert.equal(existsSync(`${file}.lock`), false);
 });
 
 test("a turn left at the last moment is not forgotten", async () => {
