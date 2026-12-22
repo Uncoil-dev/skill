@@ -40,7 +40,7 @@ Environment variables win over files, and the project file wins over the home fi
 | --- | --- | --- |
 | `api_key` | `UNCOIL_API_KEY` | none (nothing is sent) |
 | `host` / `region` | `UNCOIL_HOST` / `UNCOIL_REGION` | the region of your key (`eu` or `us`) |
-| `enabled` | `UNCOIL_CODEX_ENABLED` | `true`; set `false` to switch off |
+| `enabled` | `UNCOIL_CODEX_ENABLED` | `true`; set `false` to switch off. A turn made while it is off is never sent |
 | `environment` | `UNCOIL_ENVIRONMENT` | none |
 | `user_id` | `UNCOIL_USER_ID` | none |
 | `repo` | `UNCOIL_REPO` | name of the folder that holds `.git`, sent as a `repo:<name>` tag (only the name, never the path); empty turns it off |

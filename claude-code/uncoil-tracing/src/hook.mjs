@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadConfig } from "./config.mjs";
-import { contentOf, rememberContent } from "./content.mjs";
+import { contentOf, readContent, rememberContent } from "./content.mjs";
 import { parseTranscript, readAgents } from "./parse.mjs";
 import { agentCallSpans, agentToolSpans, id, postSpan, turnSpans } from "./send.mjs";
 
@@ -36,6 +36,19 @@ function sentElsewhere(stateDir, ids) {
   return sent;
 }
 
+/** A forked session starts with a copy of the first one's turns, so what is remembered about them comes along. */
+function copyContent(file, stateDir, ids) {
+  try {
+    for (const name of readdirSync(stateDir)) {
+      if (!name.endsWith(".json.content")) continue;
+      const known = readContent(join(stateDir, name));
+      for (const turnId of ids) if (known.has(turnId)) rememberContent(file, turnId, known.get(turnId));
+    }
+  } catch {
+    // nothing remembered on this machine yet
+  }
+}
+
 // A few spans in flight at once: fast enough for a long turn, gentle on the plan's per-minute limit.
 const IN_FLIGHT = 4;
 // Hooks are stopped after 30 seconds, so sending stops in time to save what got through.
@@ -46,7 +59,6 @@ const DOWN_PAUSE_MS = 60_000;
 /** Sends every finished turn that has not been sent yet. Never throws. */
 export async function run(input, config = loadConfig(), deps = {}) {
   const log = (...args) => config.debug && console.error("[uncoil-claude-code]", ...args);
-  if (!config.enabled) return log("turned off");
   if (!config.apiKey) return log("no UNCOIL_API_KEY; skipping");
   if (!input?.transcript_path) return log("hook input has no transcript_path; skipping");
 
@@ -63,7 +75,9 @@ export async function run(input, config = loadConfig(), deps = {}) {
 
   const file = stateFile(config, input.transcript_path);
   const contentFile = `${file}.content`;
-  if (last?.done) rememberContent(contentFile, last.id, config.content);
+  if (!existsSync(contentFile)) copyContent(contentFile, config.stateDir, session.turns.map((turn) => turn.id));
+  if (last?.done) rememberContent(contentFile, last.id, config.enabled ? config.content : "off");
+  if (!config.enabled) return log("turned off");
   const state = readState(file);
   if (!existsSync(file)) state.turns = sentElsewhere(config.stateDir, session.turns.map((turn) => turn.id));
   const now = deps.now ?? Date.now;
@@ -74,11 +88,11 @@ export async function run(input, config = loadConfig(), deps = {}) {
   const content = contentOf(contentFile, session.turns.map((turn) => turn.id), config.content);
   const settings = (turn) => ({ ...config, content: content(turn.id) });
   const pending = [
-    ...session.turns.filter((turn) => turn.done).map((turn) => ({ id: turn.id, spans: () => turnSpans(session, turn, settings(turn)) })),
-    ...session.agentCalls.filter((item) => item.complete && item.turn.done).map((item) => ({ id: item.id, spans: () => agentCallSpans(session, item, settings(item.turn)) })),
-    ...session.agentTools.filter((item) => item.complete && item.turn.done).map((item) => ({ id: item.id, spans: () => agentToolSpans(session, item, settings(item.turn)) })),
+    ...session.turns.filter((turn) => turn.done).map((turn) => ({ id: turn.id, content: content(turn.id), spans: () => turnSpans(session, turn, settings(turn)) })),
+    ...session.agentCalls.filter((item) => item.complete && item.turn.done).map((item) => ({ id: item.id, content: content(item.turn.id), spans: () => agentCallSpans(session, item, settings(item.turn)) })),
+    ...session.agentTools.filter((item) => item.complete && item.turn.done).map((item) => ({ id: item.id, content: content(item.turn.id), spans: () => agentToolSpans(session, item, settings(item.turn)) })),
   ]
-    .filter((item) => !state.turns.has(item.id))
+    .filter((item) => !state.turns.has(item.id) && item.content !== "off")
     .map((item) => ({ id: item.id, spans: item.spans() }));
 
   const queue = pending.flatMap((item) => item.spans).filter((span) => !state.spans.has(span.spanId));

@@ -485,6 +485,50 @@ test("a turn without a hook of its own shows its text only between two turns mad
   for (const [turnId, content] of [["b", "full"], ["d", "full"], ["f", "redacted"]]) rememberContent(file, turnId, content);
   assert.deepEqual(ids.map(contentOf(file, ids, "full")), ["redacted", "full", "full", "full", "redacted", "redacted"]);
   assert.deepEqual(ids.map(contentOf(file, ids, "redacted")), ids.map(() => "redacted"));
+  rememberContent(file, "e", "off");
+  assert.deepEqual(ids.map(contentOf(file, ids, "full")), ["redacted", "full", "full", "full", "off", "redacted"]);
+  assert.equal(contentOf(file, ["d", "stopped", "e"], "full")("stopped"), "off", "it was probably made while tracing was off");
   rememberContent(file, "b", "redacted");
   assert.equal(contentOf(file, ids, "full")("b"), "redacted", "a turn that went on after a switch stays hidden");
+});
+
+test("a turn made while tracing was off is never sent, also by a later turn", async () => {
+  const bodies = [];
+  const server = http.createServer((request, response) => {
+    let body = "";
+    request.on("data", (chunk) => (body += chunk)).on("end", () => {
+      bodies.push(body);
+      response.writeHead(202).end("{}");
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  try {
+    for (const change of ["file", "variable"]) {
+      for (const switches of [["on", "off", "on"], ["off", "off", "on"]]) {
+        bodies.length = 0;
+        const home = mkdtempSync(join(tmpdir(), "home-"));
+        const path = join(home, "s.jsonl");
+        mkdirSync(join(home, ".codex"));
+        writeFileSync(path, "");
+        const env = { ...process.env, HOME: home, USERPROFILE: home, UNCOIL_API_KEY: "k", UNCOIL_CODEX_CONTENT: "full", UNCOIL_HOST: `http://127.0.0.1:${server.address().port}` };
+        const expected = switches.flatMap((state, i) => (state === "on" ? [`PROMPT-${i}`, `PROMPT-${i}`] : []));
+        for (const [i, state] of switches.entries()) {
+          if (change === "file") writeFileSync(join(home, ".codex", "uncoil.json"), JSON.stringify({ enabled: state === "on" }));
+          appendFileSync(path, event("task_started", { turn_id: `t${i}` }) + event("user_message", { message: `PROMPT-${i}` }));
+          await new Promise((resolve) => {
+            const child = spawn(process.execPath, [join(import.meta.dirname, "..", "src", "hook.mjs")], { env: change === "file" ? env : { ...env, UNCOIL_CODEX_ENABLED: String(state === "on") }, stdio: ["pipe", "ignore", "ignore"] });
+            child.on("exit", resolve);
+            child.stdin.end(JSON.stringify({ transcript_path: path, turn_id: `t${i}`, cwd: home }));
+          });
+          appendFileSync(path, event("task_complete", { turn_id: `t${i}` }));
+          const due = 2 * switches.slice(0, i + 1).filter((value) => value === "on").length;
+          if (state === "on") await until(() => bodies.length >= due);
+        }
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        assert.deepEqual(bodies.map((body) => JSON.parse(body).input).sort(), expected, `${switches} by ${change}`);
+      }
+    }
+  } finally {
+    server.close();
+  }
 });

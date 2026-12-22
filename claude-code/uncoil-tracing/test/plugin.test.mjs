@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../src/config.mjs";
@@ -377,6 +377,33 @@ test("a model call that a forked subagent or a forked session copies is counted 
   assert.equal(disk.sent.at(-1).sessionId, "s2");
   const fresh = turnSpans(parseTranscript(copy.map((line) => JSON.stringify(line)).join("\n")), parseTranscript(copy.map((line) => JSON.stringify(line)).join("\n")).turns[0], base);
   assert.equal(fresh[0].spanId, disk.sent[0].spanId, "copied history keeps the ids of the session that made it");
+});
+
+test("a turn made while tracing was off is never sent, nor are its subagents, also in a forked session", async () => {
+  const steps = [
+    [asks(0, "p1"), says(1, "m1", usage(1, 1))],
+    [asks(10, "p2"), says(11, "m2", usage(10, 1), [uses("t2", "Agent")]), returns(12, "t2", "started"), says(13, "m3", usage(100, 1))],
+    [asks(20, "p3"), says(21, "m4", usage(1000, 1))],
+  ];
+  for (const [switches, tokens] of [[[true, false, true], 1001], [[false, false, true], 1000]]) {
+    const disk = sessionOnDisk();
+    for (const [i, enabled] of switches.entries()) {
+      disk.main(steps.slice(0, i + 1).flat());
+      // The background subagent of the second turn ends after that turn.
+      if (i === 2) disk.agent("a1", { toolUseId: "t2" }, [asks(12, "ap1"), says(19, "am1", usage(10000, 1))]);
+      disk.config.enabled = enabled;
+      await disk.stop();
+    }
+    assert.equal(disk.input(), tokens, String(switches));
+    disk.main([...steps.flat(), asks(30, "p4"), says(31, "m5", usage(100000, 1))].map((line) => ({ ...line, sessionId: "s2" })), "s2");
+    await disk.stop("s2");
+    assert.equal(disk.input(), 100000 + tokens, "the copy in a forked session stays unsent too");
+  }
+  const noKey = sessionOnDisk();
+  Object.assign(noKey.config, { apiKey: "", enabled: false });
+  noKey.main(steps[0]);
+  await noKey.stop();
+  assert.equal(existsSync(noKey.config.stateDir), false, "nothing is written for people without a key");
 });
 
 test("subagent files without a details file, and in a nested folder, still count", async () => {

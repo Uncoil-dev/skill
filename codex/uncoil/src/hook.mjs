@@ -61,7 +61,7 @@ export async function run(input, config = loadConfig(), deps = {}) {
   const last = session.turns.findIndex((turn) => turn.id === input.turn_id);
   const turns = last < 0 ? session.turns : session.turns.slice(0, last + 1);
   const content = contentOf(contentFile(config, input.transcript_path), session.turns.map((turn) => turn.id), config.content);
-  const pending = turns.filter((turn) => turn.done && !state.turns.has(turn.id)).map((turn) => ({ id: turn.id, spans: turnSpans(session, turn, { ...config, content: content(turn.id) }) }));
+  const pending = turns.filter((turn) => turn.done && content(turn.id) !== "off" && !state.turns.has(turn.id)).map((turn) => ({ id: turn.id, spans: turnSpans(session, turn, { ...config, content: content(turn.id) }) }));
   const queue = pending.flatMap((item) => item.spans).filter((span) => !state.spans.has(span.spanId));
   // Spans that got no answer before go last, so a few that Uncoil cannot store never hold up the rest.
   queue.sort((a, b) => state.missed.has(a.spanId) - state.missed.has(b.spanId));
@@ -146,6 +146,6 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
   const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : process.cwd();
   const config = loadConfig({ cwd });
   const sends = config.enabled && config.apiKey && input.transcript_path;
-  if (sends && input.turn_id) rememberContent(contentFile(config, input.transcript_path), input.turn_id, config.content);
+  if (config.apiKey && input.transcript_path && input.turn_id) rememberContent(contentFile(config, input.transcript_path), input.turn_id, config.enabled ? config.content : "off");
   if (!sends || !(await sendInBackground(input, cwd, config).catch(() => false))) await run(input, config).catch(() => {});
 }

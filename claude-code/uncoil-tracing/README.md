@@ -30,7 +30,7 @@ Settings come from `~/.claude/uncoil.json`, then `<project>/.claude/uncoil.json`
 | `UNCOIL_API_KEY` | `api_key` | saved by the browser sign-in | Project key. |
 | `UNCOIL_REGION` | `region` | from the key, else `eu` | `eu` or `us`. |
 | `UNCOIL_HOST` | `host` | region host | Send to another Uncoil host. |
-| `UNCOIL_CLAUDE_CODE_ENABLED` | `enabled` | `true` | Set to `false` to stop sending, for example in one project. |
+| `UNCOIL_CLAUDE_CODE_ENABLED` | `enabled` | `true` | Set to `false` to stop sending, for example in one project. A turn made while it is off is never sent, with its subagents. |
 | `UNCOIL_CLAUDE_CODE_TAGS` | `tags` | none | Extra tags, comma separated. |
 | `UNCOIL_ENVIRONMENT` | `environment` | none | Environment label on every run. |
 | `UNCOIL_USER_ID` | `user_id` | none | End user id on every run, to split cost by person. |
