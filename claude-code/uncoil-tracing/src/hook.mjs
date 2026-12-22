@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadConfig } from "./config.mjs";
-import { contentOf, readContent, rememberContent } from "./content.mjs";
+import { contentOf, madeWith, readContent, rememberContent } from "./content.mjs";
 import { parseTranscript, readAgents } from "./parse.mjs";
 import { agentCallSpans, agentToolSpans, id, postSpan, turnSpans } from "./send.mjs";
 
@@ -95,8 +95,11 @@ function stoppedTurn(turns, handled, reply) {
 /** Sends every finished turn that has not been sent yet. Never throws. */
 export async function run(input, config = loadConfig(), deps = {}) {
   const log = (...args) => config.debug && console.error("[uncoil-claude-code]", ...args);
-  if (!config.apiKey) return log("no UNCOIL_API_KEY; skipping");
   if (!input?.transcript_path) return log("hook input has no transcript_path; skipping");
+
+  const made = madeWith(config);
+  if (!made) return log("no UNCOIL_API_KEY; skipping");
+  const sends = Boolean(config.enabled && config.apiKey);
 
   const now = deps.now ?? Date.now;
   const stopped = (input.hook_event_name ?? "Stop") === "Stop";
@@ -114,7 +117,7 @@ export async function run(input, config = loadConfig(), deps = {}) {
     answered = stoppedTurn(session.turns, readContent(contentFile), reply)?.id;
     const isWritten = () => session.turns.some((turn, index) => (turn.id === answered || index === session.turns.length - 1) && hasLastReply(turn, reply));
     const waitUntil = now() + (deps.writeWaitMs ?? (reply ? WRITE_WAIT_MS : UNNAMED_WAIT_MS));
-    while (stopped && config.enabled && answered && !isWritten() && now() < waitUntil) {
+    while (stopped && sends && answered && !isWritten() && now() < waitUntil) {
       await new Promise((resolve) => setTimeout(resolve, 50));
       if (size() === readSize) continue;
       readSize = size();
@@ -131,8 +134,8 @@ export async function run(input, config = loadConfig(), deps = {}) {
 
   if (!existsSync(contentFile)) copyContent(contentFile, config.stateDir, session.turns.map((turn) => turn.id));
   // Work that has not started gets its setting from its own hook.
-  if (last && stopped) for (const turnId of new Set(notStarted(last) ? [answered] : [answered, last.id])) rememberContent(contentFile, turnId, config.enabled ? config.content : "off");
-  if (!config.enabled) return log("turned off");
+  if (last && stopped) for (const turnId of new Set(notStarted(last) ? [answered] : [answered, last.id])) rememberContent(contentFile, turnId, made);
+  if (!sends) return log(config.enabled ? "no UNCOIL_API_KEY; skipping" : "turned off");
   const state = readState(file);
   if (!existsSync(file)) state.turns = sentElsewhere(config.stateDir, session.turns.map((turn) => turn.id));
   if (state.pausedUntil > now()) return log("waiting after a rate limit or a lost connection; sending after a later turn");

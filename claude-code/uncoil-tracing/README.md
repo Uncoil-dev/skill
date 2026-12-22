@@ -43,7 +43,7 @@ Settings come from `~/.claude/uncoil.json`, then `<project>/.claude/uncoil.json`
 
 By default only the shape of each turn is sent: model, tokens, cache split, timing, tool names, which tools failed, the session id, tags and the repo folder name. Prompts, answers, tool input and tool output are replaced with `[hidden: N characters]`. A failed step still says what failed, so you can fix it from Uncoil: the last program a shell step ran (its name only), its exit code, and the first line of its error, for example `ls exited with code 2: ls: cannot access '~/repo/src/app': No such file or directory`. That one line is cut to 200 characters, and keys, tokens, passwords, emails and your home folder are masked before it leaves your machine.
 
-A turn made with hidden text stays hidden, also when it could not be sent yet and you turn on full content before it goes out.
+A turn made with hidden text stays hidden, also when it could not be sent yet and you turn on full content before it goes out. A turn you interrupt has no hook of its own, so it goes out hidden too, with its tokens counted, even if tracing was off only during that turn. The same goes for a turn made without a key.
 
 With `content` set to `full`, that text is sent too, cut to `max_chars`. Before it leaves your machine, API keys, tokens, `PASSWORD=`/`SECRET=`-style values, passwords in connection strings and private keys are replaced with `[secret]`. Uncoil also masks emails, phone numbers and card numbers on arrival. This catches common patterns, not every secret, so leave full content off for work you do not want stored.
 

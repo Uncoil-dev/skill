@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadConfig } from "./config.mjs";
-import { contentOf, rememberContent } from "./content.mjs";
+import { contentOf, madeWith, rememberContent } from "./content.mjs";
 import { parseTranscript } from "./parse.mjs";
 import { id, postSpan, turnSpans } from "./send.mjs";
 
@@ -146,6 +146,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
   const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : process.cwd();
   const config = loadConfig({ cwd });
   const sends = config.enabled && config.apiKey && input.transcript_path;
-  if (config.apiKey && input.transcript_path && input.turn_id) rememberContent(contentFile(config, input.transcript_path), input.turn_id, config.enabled ? config.content : "off");
+  const made = madeWith(config);
+  if (made && input.transcript_path && input.turn_id) rememberContent(contentFile(config, input.transcript_path), input.turn_id, made);
   if (!sends || !(await sendInBackground(input, cwd, config).catch(() => false))) await run(input, config).catch(() => {});
 }

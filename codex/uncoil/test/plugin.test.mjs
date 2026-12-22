@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { loadConfig } from "../src/config.mjs";
 import { parseTranscript } from "../src/parse.mjs";
 import { scrub, turnSpans } from "../src/send.mjs";
-import { contentOf, rememberContent } from "../src/content.mjs";
+import { contentOf, madeWith, rememberContent } from "../src/content.mjs";
 import { run, stateFile } from "../src/hook.mjs";
 import { sendAfterTurn } from "../src/background.mjs";
 
@@ -503,18 +503,26 @@ test("a lock left behind never blocks a turn, also with a date in the future or 
   }
 });
 
-test("a turn without a hook of its own shows its text only between two turns made with full text", () => {
+test("a turn without a hook of its own never shows its text", () => {
   const file = join(mkdtempSync(join(tmpdir(), "uncoil-")), "s.content");
   const ids = ["a", "b", "c", "d", "e", "f"];
   assert.equal(contentOf(file, ids, "full")("a"), "redacted", "nothing is remembered");
   for (const [turnId, content] of [["b", "full"], ["d", "full"], ["f", "redacted"]]) rememberContent(file, turnId, content);
-  assert.deepEqual(ids.map(contentOf(file, ids, "full")), ["redacted", "full", "full", "full", "redacted", "redacted"]);
+  assert.deepEqual(ids.map(contentOf(file, ids, "full")), ["redacted", "full", "redacted", "full", "redacted", "redacted"], "c may have been made after a switch");
   assert.deepEqual(ids.map(contentOf(file, ids, "redacted")), ids.map(() => "redacted"));
   rememberContent(file, "e", "off");
-  assert.deepEqual(ids.map(contentOf(file, ids, "full")), ["redacted", "full", "full", "full", "off", "redacted"]);
+  assert.deepEqual(ids.map(contentOf(file, ids, "full")), ["redacted", "full", "redacted", "full", "off", "redacted"]);
   assert.equal(contentOf(file, ["d", "stopped", "e"], "full")("stopped"), "off", "it was probably made while tracing was off");
   rememberContent(file, "b", "redacted");
   assert.equal(contentOf(file, ids, "full")("b"), "redacted", "a turn that went on after a switch stays hidden");
+});
+
+test("without a key a turn is remembered as hidden, and nothing is written for people who never had one", () => {
+  const stateDir = mkdtempSync(join(tmpdir(), "uncoil-"));
+  assert.equal(madeWith({ ...base, stateDir }), "full");
+  assert.equal(madeWith({ ...base, stateDir, apiKey: "" }), "redacted");
+  assert.equal(madeWith({ ...base, stateDir: join(stateDir, "none"), apiKey: "" }), undefined);
+  assert.equal(madeWith({ ...base, stateDir: join(stateDir, "none"), apiKey: "", enabled: false }), "off");
 });
 
 test("a turn made while tracing was off is never sent, also by a later turn", async () => {
@@ -528,7 +536,7 @@ test("a turn made while tracing was off is never sent, also by a later turn", as
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
-    for (const change of ["file", "variable"]) {
+    for (const change of ["file", "variable", "variable, with the key gone too"]) {
       for (const switches of [["on", "off", "on"], ["off", "off", "on"]]) {
         bodies.length = 0;
         const home = mkdtempSync(join(tmpdir(), "home-"));
@@ -541,7 +549,7 @@ test("a turn made while tracing was off is never sent, also by a later turn", as
           if (change === "file") writeFileSync(join(home, ".codex", "uncoil.json"), JSON.stringify({ enabled: state === "on" }));
           appendFileSync(path, event("task_started", { turn_id: `t${i}` }) + event("user_message", { message: `PROMPT-${i}` }));
           await new Promise((resolve) => {
-            const child = spawn(process.execPath, [join(import.meta.dirname, "..", "src", "hook.mjs")], { env: change === "file" ? env : { ...env, UNCOIL_CODEX_ENABLED: String(state === "on") }, stdio: ["pipe", "ignore", "ignore"] });
+            const child = spawn(process.execPath, [join(import.meta.dirname, "..", "src", "hook.mjs")], { env: change === "file" ? env : { ...env, UNCOIL_CODEX_ENABLED: String(state === "on"), UNCOIL_API_KEY: state === "off" && change !== "variable" ? "" : "k" }, stdio: ["pipe", "ignore", "ignore"] });
             child.on("exit", resolve);
             child.stdin.end(JSON.stringify({ transcript_path: path, turn_id: `t${i}`, cwd: home }));
           });

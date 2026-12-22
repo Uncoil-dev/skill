@@ -405,10 +405,28 @@ test("a turn made while tracing was off is never sent, nor are its subagents, al
     assert.equal(disk.input(), 100000 + tokens, "the copy in a forked session stays unsent too");
   }
   const noKey = sessionOnDisk();
-  Object.assign(noKey.config, { apiKey: "", enabled: false });
+  noKey.config.apiKey = "";
   noKey.main(steps[0]);
   await noKey.stop();
-  assert.equal(existsSync(noKey.config.stateDir), false, "nothing is written for people without a key");
+  assert.equal(existsSync(noKey.config.stateDir), false, "nothing is written for people who never had a key");
+});
+
+test("a turn made without a key, or stopped before its hook ran, never shows its text", async () => {
+  const text = (second, id, tokens, name) => [asks(second, `p${id}`, `PROMPT-${name}`), says(second + 1, `m${id}`, usage(tokens, 1), [{ type: "text", text: `ANSWER-${name}` }])];
+  const steps = [text(0, 1, 1, "a"), text(10, 2, 10, "b"), text(20, 3, 100, "c")];
+  for (const [middle, tokens] of [[{ apiKey: "", enabled: false }, 101], [{ apiKey: "" }, 111], [undefined, 111]]) {
+    const disk = sessionOnDisk();
+    const on = { apiKey: "k", enabled: true, content: "full" };
+    for (const [i, settings] of [on, middle, on].entries()) {
+      disk.main(steps.slice(0, i + 1).flat());
+      Object.assign(disk.config, settings);
+      if (settings) await disk.stop();
+    }
+    const sent = JSON.stringify(disk.sent);
+    assert.equal(disk.input(), tokens);
+    assert.ok(sent.includes("PROMPT-a") && sent.includes("ANSWER-c"));
+    assert.doesNotMatch(sent, /(PROMPT|ANSWER)-b/, JSON.stringify(middle));
+  }
 });
 
 test("subagent files without a details file, and in a nested folder, still count", async () => {
