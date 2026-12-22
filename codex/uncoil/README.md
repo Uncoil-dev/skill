@@ -57,7 +57,7 @@ By default prompts, answers, tool input and tool output are replaced with `[hidd
 
 ## Costs
 
-The plugin sends the input tokens of each turn with the part read from the prompt cache and the part written to it, and Uncoil prices each part at its own rate. Versions before 0.2.2 left those two counts out, so cached tokens were priced like new input. Turns that an older version already sent keep their old cost.
+The plugin sends the input tokens of each turn with the part read from the prompt cache and the part written to it, and Uncoil prices each part at its own rate. Versions before 0.2.2 left those two counts out, so cached tokens were priced like new input. Turns that an older version already sent keep their old cost. Run `codex plugin marketplace upgrade` and restart Codex to update.
 
 ## Data
 
