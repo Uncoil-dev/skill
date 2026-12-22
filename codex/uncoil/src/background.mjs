@@ -11,9 +11,6 @@ const GIVE_UP_MS = 10 * 60_000;
 // The process that holds a lock changes it every second.
 const STALE_LOCK_MS = 30_000;
 
-import { appendFileSync } from "node:fs";
-const t0 = Date.now();
-const note_ = (what) => { try { process.env.LOCK_LOG && appendFileSync(process.env.LOCK_LOG, `${process.pid} +${Date.now() - t0} ${what}\n`); } catch {} };
 const sleep = (time) => new Promise((resolve) => setTimeout(resolve, time));
 
 /** Reads the whole lines added to a file since `from`. */
@@ -58,7 +55,7 @@ export async function waitForEnd({ transcript_path: path, turn_id: turnId, from 
 const read = (path) => {
   try {
     return readFileSync(path, "utf8");
-  } catch (e) { note_(`read ${e.code} ${path.slice(-5)}`);
+  } catch {
     return undefined;
   }
 };
@@ -78,7 +75,7 @@ function claim(note, path, from) {
       // A note from beyond the end of the file is about an earlier, longer version of it.
       if (Number(size) <= statSync(path).size && later([Number(size), name])) return false;
       writeFileSync(note, mine.join(" "));
-    } catch (e) { note_(`claim ${e.code}`);
+    } catch {
       // written at the next look
     }
     return true;
@@ -113,12 +110,12 @@ async function takeLock(path, newest, { staleMs, beatMs }) {
           clearInterval(timer);
           try {
             if (mine()) rmSync(path, { force: true });
-          } catch (e) { note_(`release ${e.code}`);
+          } catch {
             // replaced later, because it no longer changes
           }
         },
       };
-    } catch (error) { note_(`take ${error.code}`);
+    } catch (error) {
       // Windows answers with one of the last three while the old file is still being deleted.
       if (!["EEXIST", "EPERM", "EACCES", "EBUSY"].includes(error.code)) return undefined;
     }
@@ -151,7 +148,7 @@ export async function sendAfterTurn(job, load, { giveUpMs = GIVE_UP_MS, staleMs 
   } catch {
     return;
   }
-  note_("ended " + (await waitForEnd(job, giveUpMs)));
+  await waitForEnd(job, giveUpMs);
   const { stateDir } = load();
   try {
     mkdirSync(stateDir, { recursive: true });
@@ -161,8 +158,7 @@ export async function sendAfterTurn(job, load, { giveUpMs = GIVE_UP_MS, staleMs 
   const file = stateFile({ stateDir }, job.transcript_path);
   const newest = claim(`${file}.note`, job.transcript_path, from);
   const lock = await takeLock(`${file}.lock`, newest, { staleMs, beatMs });
-  note_(`lock ${Boolean(lock)}`);
-  if (!newest()) { note_("superseded"); lock && note_("LEFT LOCK"); return; }
+  if (!newest()) return;
   // Without a lock there is one try, because several processes could be here.
   if (!lock) return void (await run(job, load(), { ...deps, goOn: newest }));
   const goOn = () => newest() && lock.mine();
@@ -175,7 +171,7 @@ export async function sendAfterTurn(job, load, { giveUpMs = GIVE_UP_MS, staleMs 
       while (performance.now() < until && goOn()) await sleep(Math.min(500, Math.max(0, until - performance.now())));
     }
   } finally {
-    note_(`done mine ${lock.mine()}`); lock.release();
+    lock.release();
   }
 }
 
