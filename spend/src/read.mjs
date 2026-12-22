@@ -72,7 +72,7 @@ function pluginTurns(home) {
 export function parseClaude(text, file = "", agents = []) {
   const session = parseTranscript(text, agents);
   const out = [];
-  const add = (turn, call, agent, complete) => {
+  const add = (turn, call, agent, complete, readFrom) => {
     const owner = turn.follows ?? turn;
     const cacheRead = call.cacheReadTokens;
     const cacheWrite = call.cacheWriteTokens;
@@ -82,10 +82,10 @@ export function parseClaude(text, file = "", agents = []) {
     const sessionId = owner.sessionId ?? fileSession;
     // Plugin 0.3.1 and older sent these under the turn and session they were read from.
     const moved = Boolean(turn.follows) || sessionId !== fileSession;
-    out.push({ tool: "claude", sessionId, moved, readFrom: agent ? undefined : turn.id, callId: call.id, turnId: owner.id, turn: label(owner.prompt), cwd: call.cwd, model: call.model ?? "unknown", at, startedAt: call.startedAt, agent, complete, input: call.inputTokens - cacheRead - cacheWrite, cacheRead, cacheWrite, cacheWriteLong: call.cacheWriteLongTokens, output: call.outputTokens });
+    out.push({ tool: "claude", sessionId, moved, readFrom, callId: call.id, turnId: owner.id, turn: label(owner.prompt), cwd: call.cwd, model: call.model ?? "unknown", at, startedAt: call.startedAt, agent, complete, input: call.inputTokens - cacheRead - cacheWrite, cacheRead, cacheWrite, cacheWriteLong: call.cacheWriteLongTokens, output: call.outputTokens, fast: call.fast, summary: Boolean(call.summary) });
   };
-  for (const turn of session.turns) for (const call of turn.calls) add(turn, call, false, Boolean(call.stopReason) || turn.done || call !== turn.calls.at(-1));
-  for (const { turn, call, complete } of session.agentCalls) add(turn, call, true, complete);
+  for (const turn of session.turns) for (const call of turn.calls) add(turn, call, false, Boolean(call.stopReason) || turn.done || call !== turn.calls.at(-1), turn.id);
+  for (const { turn, call, subagent, complete } of session.agentCalls) add(turn, call, subagent, complete);
   return out;
 }
 

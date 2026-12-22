@@ -48,7 +48,7 @@ The repo is the folder that holds `.git` above the session's working folder.
 
 ## Prices
 
-Costs use list prices per model, with cache reads at the cached price and cache writes at 1.25x the input price, or 2x when Claude keeps them for an hour. OpenAI models before GPT-5.6 have no extra charge for cache writes. Models that charge more for long prompts are priced that way. Fast mode is priced at the normal rate. On a subscription plan you pay less than shown. A model without a confirmed price shows as unknown, is named, and is left out of the total. Subagent calls are included.
+Costs use list prices per model, with cache reads at the cached price and cache writes at 1.25x the input price, or 2x when Claude keeps them for an hour. OpenAI models before GPT-5.6 have no extra charge for cache writes. Models that charge more for long prompts are priced that way. Claude calls in fast mode cost twice the normal rate, cached tokens included. On a subscription plan you pay less than shown. A model without a confirmed price shows as unknown, is named, and is left out of the total. Subagent calls are included, and so are the calls that summarize a conversation (`/compact`) when Claude Code recorded them. The separate model call and the fee behind each Claude Code web search are not in the session logs, so they are missing.
 
 ## Send to Uncoil (optional)
 

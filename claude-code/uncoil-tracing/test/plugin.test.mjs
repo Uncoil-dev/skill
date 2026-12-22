@@ -307,6 +307,11 @@ function sessionOnDisk() {
       writeFileSync(join(to, `agent-${id}.jsonl`), jsonl(lines.map((line) => ({ ...line, isSidechain: true, agentId: id }))));
       if (meta) writeFileSync(join(to, `agent-${id}.meta.json`), JSON.stringify(meta));
     },
+    summaries: (lines) => {
+      const to = join(dir, "s1", "subagents", "model-calls");
+      mkdirSync(to, { recursive: true });
+      writeFileSync(join(to, "calls.jsonl.record"), jsonl(lines));
+    },
     stop: (name = "s1") => run({ transcript_path: path.replace("s1.jsonl", `${name}.jsonl`), hook_event_name: "Stop" }, config, { fetchImpl: async (url, init) => { sent.push(JSON.parse(init.body)); return { ok: true, status: 202 }; } }),
     input: () => sent.reduce((sum, span) => sum + (span.inputTokens ?? 0), 0),
   };
@@ -425,6 +430,49 @@ test("cache writes kept for an hour are sent apart from the total, and left out 
   assert.equal(disk.sent[0].metadata.cacheWriteTokens, 800);
   assert.deepEqual(disk.sent[0].metadata.usage, { cache_creation: { ephemeral_1h_input_tokens: 800 } });
   assert.equal(disk.sent[1].metadata.usage, undefined);
+});
+
+test("a call made in fast mode is marked, next to its cache writes, and other calls are not", async () => {
+  const disk = sessionOnDisk();
+  disk.main([asks(0, "p1"), says(1, "m1", { ...usage(10, 10, 800), speed: "fast" }), says(2, "m2", { ...usage(20, 10), speed: "fast" }), says(3, "m3", { ...usage(30, 10), speed: "standard" })]);
+  await disk.stop();
+  assert.deepEqual(disk.sent.slice(0, 3).map((span) => span.metadata.usage), [{ cache_creation: { ephemeral_1h_input_tokens: 800 }, speed: "fast" }, { speed: "fast" }, undefined]);
+});
+
+// The three lines Claude Code 2.1.356 writes for one summary: what was sent, the request, and the usage that came back.
+const summary = (second, id, tokens, { agentId, came = {} } = {}) => {
+  const line = (part, parent, extra) => ({ parentUuid: parent && `${id}-${parent}`, uuid: `${id}-${part}`, agentId: "model-calls", isSidechain: true, sessionId: "s1", timestamp: at(second), ...extra });
+  return [
+    line("sent", null, { type: "attachment", attachment: { type: "model_call", source: "compact", sent: { model: "claude-opus-5-5", from: { runs: [{ ...(agentId ? { agentId } : {}), count: 9 }, { agentId: "model-calls", count: 1 }] } } } }),
+    line("request", "sent", { type: "user", isMeta: true, message: { role: "user", content: "secret instructions" } }),
+    line("came", "request", { type: "attachment", timestamp: at(second + 2), attachment: { type: "model_call", source: "compact", came: { isAborted: false, isAnswered: true, stop_reason: "end_turn", usage: tokens, ...came } } }),
+  ];
+};
+
+test("the calls that summarize a conversation are counted once, in the open turn or under the subagent, and never with their text", async () => {
+  const disk = sessionOnDisk();
+  disk.config.content = "full";
+  disk.main([asks(0, "p1", "Go"), says(1, "m1", usage(1000, 10), [uses("t1", "Agent", {})]), { ...returns(9, "t1", "ok"), toolUseResult: { agentId: "a1" } }, says(12, "m2", usage(2000, 10), [{ type: "text", text: "Done" }]), asks(20, "p2", "/compact"), asks(30, "p3", "Next"), says(31, "m3", usage(3000, 10), [{ type: "text", text: "Done" }])]);
+  disk.agent("a1", { toolUseId: "t1" }, [asks(2, "ap1", "Look"), says(3, "am1", usage(4000, 10), [{ type: "text", text: "Ok" }])]);
+  disk.summaries([
+    ...summary(5, "c1", { ...usage(10000, 500, 300), speed: "fast" }, { agentId: "a1" }),
+    ...summary(10, "c2", usage(20000, 600)),
+    ...summary(21, "c3", usage(40000, 700)),
+    ...summary(25, "c4", undefined, { came: { isAborted: true, usage: null } }),
+  ]);
+  await disk.stop();
+  const span = (tokens) => disk.sent.find((s) => s.inputTokens === tokens);
+  assert.equal(disk.input(), 10000 + 300 + 70000);
+  assert.equal(span(10300).parentSpanId, disk.sent.find((s) => s.toolName === "Agent").spanId);
+  assert.equal(span(10300).metadata.subagent, true);
+  assert.deepEqual(span(10300).metadata.usage, { cache_creation: { ephemeral_1h_input_tokens: 300 }, speed: "fast" });
+  assert.equal(span(20000).runId, span(1000).runId, "one that ran by itself belongs to the turn it interrupted");
+  assert.equal(span(20000).metadata.subagent, undefined);
+  assert.deepEqual([span(20000).modelId, span(20000).outputTokens, span(20000).latencyMs, span(20000).metadata.purpose], ["claude-opus-5-5", 600, 2000, "compact"]);
+  assert.equal(span(40000).runId, disk.sent.find((s) => s.spanType === "run_end" && s.createdAt === at(20)).runId);
+  assert.ok(!JSON.stringify(disk.sent).includes("secret"));
+  await disk.stop();
+  assert.equal(disk.input(), 80300, "a second stop sends nothing again");
 });
 
 test("work after a stop hook sends Claude back is counted in the same run", async () => {

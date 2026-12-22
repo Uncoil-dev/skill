@@ -120,6 +120,15 @@ function runFields(session, turn, config) {
   return { runId: id(sessionId, owner.id), sessionId, environment: config.environment, endUserId: config.endUserId, tags: ["claude-code", ...(config.repo ? [`repo:${config.repo}`] : []), ...(config.github ? [`github:${config.github}`] : []), ...config.tags], traceName: "Claude Code turn" };
 }
 
+/** What else sets the price of a call, in Anthropic's own shape: the cache writes kept for an hour, and fast mode. */
+function priced(call) {
+  const usage = {
+    ...(call.cacheWriteLongTokens ? { cache_creation: { ephemeral_1h_input_tokens: call.cacheWriteLongTokens } } : {}),
+    ...(call.fast ? { speed: "fast" } : {}),
+  };
+  return Object.keys(usage).length ? { usage } : {};
+}
+
 function modelSpan(common, turn, call, index, prompt, config) {
   return {
     ...common,
@@ -136,8 +145,7 @@ function modelSpan(common, turn, call, index, prompt, config) {
       source: "claude-code",
       cacheReadTokens: call.cacheReadTokens,
       cacheWriteTokens: call.cacheWriteTokens,
-      // Uncoil reads the one-hour part of the cache writes in Anthropic's own shape.
-      ...(call.cacheWriteLongTokens ? { usage: { cache_creation: { ephemeral_1h_input_tokens: call.cacheWriteLongTokens } } } : {}),
+      ...priced(call),
       stopReason: call.stopReason,
     },
   };
@@ -182,11 +190,16 @@ export function turnSpans(session, turn, config) {
   return withoutEmpty(spans);
 }
 
-/** The span for one subagent model call, placed under the tool call that started the subagent. */
-export function agentCallSpans(session, { turn, toolId, call, index, prompt }, config) {
+/**
+ * The span for one subagent model call, placed under the tool call that started the subagent, or for one call that summarized
+ * the conversation. Of a summary only fixed words are sent, never the request or the summary itself.
+ */
+export function agentCallSpans(session, { turn, toolId, subagent, call, index, prompt }, config) {
   const common = runFields(session, turn, config);
-  const model = modelSpan(common, turn, call, index, shown(prompt, config) ?? "", config);
-  model.metadata.subagent = true;
+  const model = modelSpan(common, turn, call, index, call.summary ? "(Claude Code summarized the conversation)" : (shown(prompt, config) ?? ""), config);
+  if (call.summary) model.metadata.purpose = "compact";
+  if (call.summary) model.output = "(summary not sent)";
+  if (subagent) model.metadata.subagent = true;
   if (toolId) model.parentSpanId = id(common.runId, "tool", toolId);
   return withoutEmpty([model]);
 }

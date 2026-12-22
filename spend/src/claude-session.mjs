@@ -46,6 +46,22 @@ function readLines(text) {
 
 const newTurn = (id, at, prompt) => ({ id, startedAt: at, endedAt: at, prompt, answer: "", calls: [], tools: [], done: false });
 
+/** The tokens of one model call. `fast` is set when it ran in fast mode, which has its own higher price. */
+function tokensOf(usage) {
+  const cacheReadTokens = usage.cache_read_input_tokens ?? 0;
+  const cacheWriteTokens = usage.cache_creation_input_tokens ?? 0;
+  return {
+    // Input counts cached tokens too, the same way the Uncoil SDKs count Anthropic usage.
+    inputTokens: (usage.input_tokens ?? 0) + cacheReadTokens + cacheWriteTokens,
+    outputTokens: usage.output_tokens ?? 0,
+    cacheReadTokens,
+    cacheWriteTokens,
+    // The part of the cache writes kept for an hour, which costs more than the usual five minutes.
+    cacheWriteLongTokens: usage.cache_creation?.ephemeral_1h_input_tokens ?? 0,
+    fast: usage.speed === "fast",
+  };
+}
+
 /** Adds one model reply or tool result line to the turn or subagent it belongs to. */
 function addLine(turn, line) {
   const at = ms(line.timestamp);
@@ -62,23 +78,14 @@ function addLine(turn, line) {
       const previous = turn.calls.at(-1);
       const lastTool = turn.tools.at(-1);
       const startedAt = Math.max(previous?.endedAt ?? turn.startedAt ?? at ?? 0, lastTool?.endedAt ?? 0) || at;
-      call = { id: message.id ?? line.uuid ?? `call-${turn.calls.length + 1}`, cwd: line.cwd, model: message.model, startedAt, endedAt: at, text: "", toolIds: [], inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWriteLongTokens: 0 };
+      call = { id: message.id ?? line.uuid ?? `call-${turn.calls.length + 1}`, cwd: line.cwd, model: message.model, startedAt, endedAt: at, text: "", toolIds: [], inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWriteLongTokens: 0, fast: false };
       turn.calls.push(call);
       // History copied into a forked session names the session that made the call.
       turn.sessionId ??= line.requestSessionId;
     }
     call.endedAt = at ?? call.endedAt;
     // Claude Code writes one line per content block and repeats the usage on each, so the last line wins.
-    const usage = message.usage;
-    if (usage) {
-      call.cacheReadTokens = usage.cache_read_input_tokens ?? 0;
-      call.cacheWriteTokens = usage.cache_creation_input_tokens ?? 0;
-      // The part of the cache writes kept for an hour, which costs more than the usual five minutes.
-      call.cacheWriteLongTokens = usage.cache_creation?.ephemeral_1h_input_tokens ?? 0;
-      // Input counts cached tokens too, the same way the Uncoil SDKs count Anthropic usage.
-      call.inputTokens = (usage.input_tokens ?? 0) + call.cacheReadTokens + call.cacheWriteTokens;
-      call.outputTokens = usage.output_tokens ?? 0;
-    }
+    if (message.usage) Object.assign(call, tokensOf(message.usage));
     if (message.stop_reason) call.stopReason = message.stop_reason;
     for (const part of message.content ?? []) {
       if (part?.type === "text" && part.text) {
@@ -105,7 +112,25 @@ function addLine(turn, line) {
 
 const hasAnswered = (turn) => turn.calls.at(-1)?.stopReason === "end_turn";
 
-/** The files Claude Code writes next to a session for its subagents, including nested ones. */
+/**
+ * The calls Claude Code makes to summarize a conversation, typed as /compact or on its own. They are in a file apart: one line
+ * with what was sent, the lines of the request, then one line with the usage that came back, each naming the line before it.
+ */
+function summaryCalls(text) {
+  const calls = [];
+  const sentBy = new Map();
+  for (const line of readLines(text)) {
+    const record = line.attachment?.type === "model_call" ? line.attachment : undefined;
+    const sent = record?.sent ? { model: record.sent.model, startedAt: ms(line.timestamp), agentId: record.sent.from?.runs?.[0]?.agentId } : sentBy.get(line.parentUuid);
+    if (!sent) continue;
+    sentBy.set(line.uuid, sent);
+    if (!record?.came?.usage || !sent.model) continue;
+    calls.push({ agentId: sent.agentId, call: { id: line.uuid, summary: true, cwd: line.cwd, model: sent.model.replace(/\[1m\]$/, ""), startedAt: sent.startedAt, endedAt: ms(line.timestamp), text: "", toolIds: [], stopReason: record.came.stop_reason ?? undefined, ...tokensOf(record.came.usage) } });
+  }
+  return calls;
+}
+
+/** The files Claude Code writes next to a session for its subagents, including nested ones, and for the calls that summarize it. */
 export function readAgents(transcriptPath) {
   const agents = [];
   const walk = (dir) => {
@@ -118,7 +143,13 @@ export function readAgents(transcriptPath) {
     for (const entry of entries) {
       const path = join(dir, entry.name);
       if (entry.isDirectory()) walk(path);
-      else if (/^agent-.+\.jsonl$/.test(entry.name)) {
+      else if (entry.name === "calls.jsonl.record") {
+        try {
+          agents.push({ summaries: true, text: readFileSync(path, "utf8"), changedAt: statSync(path).mtimeMs });
+        } catch {
+          // an unreadable file is tried again after the next turn
+        }
+      } else if (/^agent-.+\.jsonl$/.test(entry.name)) {
         try {
           const agent = { id: basename(entry.name, ".jsonl").slice("agent-".length), text: readFileSync(path, "utf8"), changedAt: statSync(path).mtimeMs };
           try {
@@ -138,9 +169,10 @@ export function readAgents(transcriptPath) {
 }
 
 /**
- * Reads a session and the files of its subagents, given as { id, meta, text }.
+ * Reads a session and the files of its subagents, given as { id, meta, text }, or { summaries, text } for the calls that summarize the conversation.
  * `turns` holds the main conversation. A turn with `follows` was not typed by the person and belongs to that earlier turn's run.
  * `agentCalls` holds each subagent model call once, with the turn that started the subagent, and `agentTools` the tools they used.
+ * A call that summarized the conversation is there too, with the turn that was open, and has `call.summary`.
  * The two are apart so a call still counts when Claude Code was killed while its tool ran.
  */
 export function parseTranscript(text, agents = []) {
@@ -202,7 +234,7 @@ export function parseTranscript(text, agents = []) {
       seen.add(call.id);
       const tools = work.tools.filter((tool) => tool.callId === call.id);
       const over = ended || call !== work.calls.at(-1);
-      agentCalls.push({ id: `agent:${call.id}`, turn: owner, toolId, call, index, prompt: work.prompt, complete: over || Boolean(call.stopReason) });
+      agentCalls.push({ id: `agent:${call.id}`, turn: owner, toolId, subagent: true, call, index, prompt: work.prompt, complete: over || Boolean(call.stopReason) });
       for (const tool of tools) agentTools.push({ id: `agent:${tool.id}`, turn: owner, tool, complete: over || Boolean(tool.returned) });
       addStarters(owner, tools);
     });
@@ -210,7 +242,8 @@ export function parseTranscript(text, agents = []) {
   // This work always ended before its turn did, and only finished turns are sent.
   for (const [owner, work] of inline) addCalls(work, owner, undefined, true);
 
-  const files = agents.map(({ id, meta, text: content }) => {
+  const turnAt = (at = 0) => turns.findLast((t) => (t.startedAt ?? 0) <= at) ?? turns[0];
+  const files = agents.filter((agent) => !agent.summaries).map(({ id, meta, text: content }) => {
     const lines = readLines(content);
     const first = lines.find((line) => line.type === "user" || line.type === "assistant");
     const work = newTurn(id, ms(first?.timestamp), first?.type === "user" ? textOf(first.message?.content) : "");
@@ -222,8 +255,15 @@ export function parseTranscript(text, agents = []) {
   for (const { id, meta, work } of files) {
     const starter = starters.get(meta.toolUseId) ?? starters.get(id);
     // Without a link to the tool call, the turn that was open when the subagent started is the closest match.
-    const owner = starter?.turn ?? turns.findLast((t) => (t.startedAt ?? 0) <= (work.startedAt ?? 0)) ?? turns[0];
+    const owner = starter?.turn ?? turnAt(work.startedAt);
     if (owner) addCalls(work, owner, starter?.toolId, meta.finished === true);
+  }
+  for (const { agentId, call } of agents.filter((agent) => agent.summaries).flatMap((agent) => summaryCalls(agent.text))) {
+    const starter = starters.get(agentId);
+    const owner = starter?.turn ?? turnAt(call.startedAt);
+    if (!owner || seen.has(call.id)) continue;
+    seen.add(call.id);
+    agentCalls.push({ id: `agent:${call.id}`, turn: owner, toolId: starter?.toolId, subagent: Boolean(agentId), call, index: 0, complete: true });
   }
   return { sessionId, turns, agentCalls, agentTools };
 }

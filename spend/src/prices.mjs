@@ -53,6 +53,10 @@ const PRICES = {
   "o3": [2, 8, 0.5],
 };
 
+/** Claude models with a published fast mode price: twice the normal rates, for cached tokens too. */
+const FAST_MODELS = new Set(["claude-fable-5-2", "claude-opus-5-6", "claude-opus-5-5", "claude-opus-5"]);
+const FAST_FACTOR = 2;
+
 /** The rates for a prompt of this size. Some models charge the whole request more once the prompt is long. */
 function atSize(id, [input, output, cacheRead], promptTokens) {
   if (id === "claude-haiku-5-5" && promptTokens > 100_000) return [0.5, 2.5, 0.05];
@@ -60,28 +64,33 @@ function atSize(id, [input, output, cacheRead], promptTokens) {
   return [input, output, cacheRead];
 }
 
-/** Rates for a model id, with or without its release date, or undefined when the exact model is not in the list. */
-export function priceOf(model = "", promptTokens = 0) {
+/** Rates for a model id, with or without its release date, or undefined when the exact model, or its fast mode, has no known price. */
+export function priceOf(model = "", promptTokens = 0, fast = false) {
   const id = model.replace(/\[1m\]$/, "").replace(/-(\d{8}|\d{4}-\d{2}-\d{2})$/, "");
-  return Object.hasOwn(PRICES, id) ? atSize(id, PRICES[id], promptTokens) : undefined;
+  if (!Object.hasOwn(PRICES, id) || (fast && !FAST_MODELS.has(id))) return undefined;
+  return atSize(id, PRICES[id], promptTokens).map((rate) => rate * (fast ? FAST_FACTOR : 1));
 }
 
 /** Cache writes cost 1.25x the input price, on Claude and from GPT-5.6 on. */
-export const CACHE_WRITE_FACTOR = 1.25;
+const CACHE_WRITE_FACTOR = 1.25;
 /** Writes kept for an hour cost 2x. */
 const LONG_CACHE_WRITE_FACTOR = 2;
 
 /** Older OpenAI models have no separate price for cache writes. */
 const writeFactorOf = (model) => (/^(o\d|gpt-5(?!\.[6-9]))/.test(model) ? 1 : CACHE_WRITE_FACTOR);
 
+/** What cache writes cost in USD at this input rate. `cacheWriteLong` is the part of `cacheWrite` kept for an hour. */
+export function cacheWriteCost(model, inputRate, { cacheWrite = 0, cacheWriteLong = 0 }) {
+  return (((cacheWrite - cacheWriteLong) * writeFactorOf(model) + cacheWriteLong * LONG_CACHE_WRITE_FACTOR) * inputRate) / 1e6;
+}
+
 /**
  * Cost of one model call in USD, or undefined for a model without a known price.
  * `input` is uncached input, `cacheRead` and `cacheWrite` are cached parts, all counted separately.
- * `cacheWriteLong` is the part of `cacheWrite` kept for an hour.
  */
-export function costOf(model, { input = 0, cacheRead = 0, cacheWrite = 0, cacheWriteLong = 0, output = 0 }) {
-  const price = priceOf(model, input + cacheRead + cacheWrite);
+export function costOf(model, { input = 0, cacheRead = 0, cacheWrite = 0, cacheWriteLong = 0, output = 0, fast = false }) {
+  const price = priceOf(model, input + cacheRead + cacheWrite, fast);
   if (!price) return undefined;
   const [i, o, c] = price;
-  return (input * i + cacheRead * c + (cacheWrite - cacheWriteLong) * i * writeFactorOf(model) + cacheWriteLong * i * LONG_CACHE_WRITE_FACTOR + output * o) / 1e6;
+  return (input * i + cacheRead * c + output * o) / 1e6 + cacheWriteCost(model, i, { cacheWrite, cacheWriteLong });
 }

@@ -43,6 +43,17 @@ test("cost: cache reads are cheap, cache writes cost 25% more than input", () =>
   assert.equal(costOf("some-new-model", { input: 5 }), undefined);
 });
 
+test("fast mode costs twice the normal price, cached tokens included, and is unknown where no price is published", () => {
+  const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} is not ${b}`);
+  // The numbers Claude Code 2.1.356 reports itself for these tokens.
+  near(costOf("claude-opus-5-5", { input: 1008, output: 108, cacheRead: 10, cacheWrite: 300, cacheWriteLong: 200, fast: true }), 0.016588);
+  near(costOf("claude-fable-5-2", { input: 1010, output: 110, cacheRead: 10, cacheWrite: 300, cacheWriteLong: 200, fast: true }), 0.033364);
+  assert.equal(costOf("claude-sonnet-5-6", { input: 5, fast: true }), undefined);
+  const [call] = parseClaude(jl(prompt("2026-12-01T10:00:00Z", "p1", "Go"), asst("2026-12-01T10:00:01Z", "m1", { input_tokens: 10, output_tokens: 5, speed: "fast" })));
+  assert.equal(call.fast, true);
+  assert.deepEqual(spansFor([{ ...call, complete: true }])[0].metadata.usage, { speed: "fast" });
+});
+
 test("a model never takes another model's price, and long prompts use the higher rate", () => {
   assert.equal(costOf("claude-opus-5-6", { input: 1e5, output: 1e5 }), 2.4);
   assert.equal(costOf("claude-opus-5-6-20261215[1m]", { input: 1e5 }), costOf("claude-opus-5-6", { input: 1e5 }));
@@ -68,6 +79,8 @@ test("a cache rewrite after 5+ idle minutes is called out with what it cost; a q
   assert.equal(cold.detail[0].gapMin, 29);
   // 20,100 tokens * ($2 * 1.25 - $0.1) per million
   assert.ok(Math.abs(cold.cost - (20100 * 2.4) / 1e6) < 1e-9);
+  const long = autopsy(calls.map((c) => ({ ...c, cacheWriteLong: c.cacheWrite }))).findings.find((f) => f.kind === "cold-cache");
+  assert.ok(Math.abs(long.cost - (20100 * 3.9) / 1e6) < 1e-9, "writes kept for an hour cost twice the input price");
 });
 
 test("codex: cached tokens are split out of input and a repeated reading is not counted twice", () => {
@@ -160,12 +173,17 @@ test("send gives every call the id and start time the tracing plugins give it", 
   const starts = asst("2026-12-01T10:00:03Z", "m1", { input_tokens: 10, output_tokens: 5 });
   Object.assign(starts.message, agentUse);
   const text = jl(prompt("2026-12-01T10:00:00Z", "p1", "Go"), starts, { type: "user", timestamp: "2026-12-01T10:00:09Z", message: { content: [{ type: "tool_result", tool_use_id: "t1", content: "ok" }] } }, asst("2026-12-01T10:00:12Z", "m2", { input_tokens: 20, output_tokens: 5 }), prompt("2026-12-01T10:01:00Z", "p2", "Next"));
-  const agents = [{ id: "a1", meta: { toolUseId: "t1", finished: true }, text: jl(prompt("2026-12-01T10:00:04Z", "ap1", "Look"), asst("2026-12-01T10:00:06Z", "am1", { input_tokens: 5000, output_tokens: 5 })) }];
+  const agents = [{ id: "a1", meta: { toolUseId: "t1", finished: true }, text: jl(prompt("2026-12-01T10:00:04Z", "ap1", "Look"), asst("2026-12-01T10:00:06Z", "am1", { input_tokens: 5000, output_tokens: 5 })) }, { summaries: true, text: jl(
+    { uuid: "c1", timestamp: "2026-12-01T10:00:13Z", attachment: { type: "model_call", source: "compact", sent: { model: "claude-sonnet-5-5", from: { runs: [{ count: 3 }] } } } },
+    { uuid: "c2", parentUuid: "c1", timestamp: "2026-12-01T10:00:15Z", attachment: { type: "model_call", source: "compact", came: { usage: { input_tokens: 7000, output_tokens: 9, speed: "fast" } } } },
+  ) }];
   const session = plugin.parseTranscript(text, agents);
   const sent = [...session.turns.flatMap((turn) => plugin.turnSpans(session, turn, config)), ...session.agentCalls.flatMap((item) => plugin.agentCallSpans(session, item, config))];
   const mine = spansFor(parseClaude(text, "s1.jsonl", agents));
-  assert.equal(mine.length, 3);
+  assert.equal(mine.length, 4);
   assert.deepEqual(models(mine), models(sent));
+  const compact = mine.find((span) => span.inputTokens === 7000).metadata;
+  assert.deepEqual([compact.purpose, compact.subagent, compact.usage], ["compact", false, { speed: "fast" }]);
 
   const codexText = readFileSync(new URL("../../codex/uncoil/test/fixtures/basic.jsonl", import.meta.url), "utf8");
   const codexSession = codexPlugin.parseTranscript(codexText);

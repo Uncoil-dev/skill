@@ -47,9 +47,13 @@ A turn made with hidden text stays hidden, also when it could not be sent yet an
 
 With `content` set to `full`, that text is sent too, cut to `max_chars`. Before it leaves your machine, API keys, tokens, `PASSWORD=`/`SECRET=`-style values, passwords in connection strings and private keys are replaced with `[secret]`. Uncoil also masks emails, phone numbers and card numbers on arrival. This catches common patterns, not every secret, so leave full content off for work you do not want stored.
 
-Input tokens include cached tokens; the cache split is kept on each model call, with the part written for an hour when Claude Code records it.
+Input tokens include cached tokens; the cache split is kept on each model call, with the part written for an hour when Claude Code records it. A call made in fast mode is marked, because it costs twice as much.
 
-Subagents are part of the turn that started them. Their model calls and tool calls sit under the tool call that launched them, follow the same rules for hidden text, and count toward your plan's steps like any other, so sessions that use many subagents reach the monthly limit sooner. When starting a subagent fails, only "Agent returned an error" is sent, because that message can list your agent names. When a background subagent ends after its turn, the rest of its work is added to that turn after the next answer. Each model call is sent once, also when a session is resumed or forked. The calls Claude Code makes to summarize a conversation (`/compact`) are not included.
+Subagents are part of the turn that started them. Their model calls and tool calls sit under the tool call that launched them, follow the same rules for hidden text, and count toward your plan's steps like any other, so sessions that use many subagents reach the monthly limit sooner. When starting a subagent fails, only "Agent returned an error" is sent, because that message can list your agent names. When a background subagent ends after its turn, the rest of its work is added to that turn after the next answer. Each model call is sent once, also when a session is resumed or forked.
+
+The calls Claude Code makes to summarize a conversation, when you type `/compact` or when it runs out of room, are counted in the turn that was open, or under the subagent whose work was summarized. Only their model, tokens and timing are sent, also with full content on: never the summary or what you typed after `/compact`. A summary goes out after the next answer. Older Claude Code versions do not record these calls, so they are missing there.
+
+Web searches are not complete yet: Claude Code runs each search in a separate model call that it does not write to the session, so that call and the search fee are missing.
 
 ## How it works
 

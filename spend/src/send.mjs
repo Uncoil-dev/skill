@@ -14,6 +14,15 @@ export function hostFor(env = process.env) {
 // Work without an end mark is over once its turn has been quiet this long, for example after an interrupt.
 const QUIET_MS = 60 * 60 * 1000;
 
+/** What else sets the price of a call, in the shape the Claude Code plugin sends it: cache writes kept for an hour, and fast mode. */
+function priced(c) {
+  const usage = {
+    ...(c.cacheWriteLong ? { cache_creation: { ephemeral_1h_input_tokens: c.cacheWriteLong } } : {}),
+    ...(c.fast ? { speed: "fast" } : {}),
+  };
+  return Object.keys(usage).length ? { usage } : {};
+}
+
 export function spansFor(calls, now = Date.now()) {
   const lastAt = new Map();
   for (const c of calls) lastAt.set(c.turnId, Math.max(lastAt.get(c.turnId) ?? 0, c.at));
@@ -37,7 +46,7 @@ export function spansFor(calls, now = Date.now()) {
       codex.set(runId, t);
       continue;
     }
-    spans.push({ ...base, spanId: id(runId, "model", c.callId), createdAt: new Date(c.startedAt ?? c.at).toISOString(), latencyMs: 0, inputTokens: c.input + c.cacheRead + c.cacheWrite, outputTokens: c.output, metadata: { source: "uncoil-spend", cacheReadTokens: c.cacheRead, cacheWriteTokens: c.cacheWrite, ...(c.cacheWriteLong ? { usage: { cache_creation: { ephemeral_1h_input_tokens: c.cacheWriteLong } } } : {}), subagent: c.agent } });
+    spans.push({ ...base, spanId: id(runId, "model", c.callId), createdAt: new Date(c.startedAt ?? c.at).toISOString(), latencyMs: 0, inputTokens: c.input + c.cacheRead + c.cacheWrite, outputTokens: c.output, metadata: { source: "uncoil-spend", cacheReadTokens: c.cacheRead, cacheWriteTokens: c.cacheWrite, ...priced(c), ...(c.summary ? { purpose: "compact" } : {}), subagent: c.agent } });
   }
   return [...spans, ...codex.values()];
 }
