@@ -130,7 +130,8 @@ export async function run(input, config = loadConfig(), deps = {}) {
   if (last && stopped) last.done = !notStarted(last) && (!reply || hasLastReply(last, reply));
 
   if (!existsSync(contentFile)) copyContent(contentFile, config.stateDir, session.turns.map((turn) => turn.id));
-  if (last && stopped) for (const turnId of new Set([answered, last.id])) rememberContent(contentFile, turnId, config.enabled ? config.content : "off");
+  // Work that has not started gets its setting from its own hook.
+  if (last && stopped) for (const turnId of new Set(notStarted(last) ? [answered] : [answered, last.id])) rememberContent(contentFile, turnId, config.enabled ? config.content : "off");
   if (!config.enabled) return log("turned off");
   const state = readState(file);
   if (!existsSync(file)) state.turns = sentElsewhere(config.stateDir, session.turns.map((turn) => turn.id));

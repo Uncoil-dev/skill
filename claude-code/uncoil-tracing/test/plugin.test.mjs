@@ -490,6 +490,26 @@ test("the hook does not wait for work that starts only after it, and that work i
   assert.equal(tool.input(), 1000);
 });
 
+test("each time Claude is sent back, the hook that runs for that reply decides whether it is sent", async () => {
+  const disk = sessionOnDisk();
+  disk.config.content = "full";
+  const back = (second, uuid) => asks(second, uuid, "Stop hook feedback: go on", { isMeta: true });
+  const reply = (second, id, tokens, text) => says(second, id, usage(tokens, 10), [{ type: "text", text }]);
+  const lines = [asks(0, "p1"), reply(1, "m1", 1000, "one"), back(2, "f1"), reply(3, "m2", 2000, "made while off"), back(4, "f2"), reply(5, "m3", 4000, "three")];
+  const start = Date.now();
+  disk.main(lines.slice(0, 3));
+  await disk.stop("s1", { last_assistant_message: "one" });
+  disk.config.enabled = false;
+  disk.main(lines.slice(0, 5));
+  await disk.stop("s1", { last_assistant_message: "made while off" });
+  disk.config.enabled = true;
+  disk.main(lines);
+  await disk.stop("s1", { last_assistant_message: "three" });
+  assert.equal(disk.input(), 5000);
+  assert.ok(!JSON.stringify(disk.sent).includes("made while off"));
+  assert.ok(Date.now() - start < 1000, "nothing to wait for");
+});
+
 test("a call made in fast mode is marked, next to its cache writes, and other calls are not", async () => {
   const disk = sessionOnDisk();
   disk.main([asks(0, "p1"), says(1, "m1", { ...usage(10, 10, 800), speed: "fast" }), says(2, "m2", { ...usage(20, 10), speed: "fast" }), says(3, "m3", { ...usage(30, 10), speed: "standard" })]);
