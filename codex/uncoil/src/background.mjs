@@ -96,7 +96,14 @@ async function takeLock(path, newest, { staleMs, beatMs }) {
     try {
       writeFileSync(path, token, { flag: "wx" });
       let beats = 0;
-      const mine = () => read(path)?.startsWith(token) ?? false;
+      const mine = () => {
+        try {
+          return readFileSync(path, "utf8").startsWith(token);
+        } catch (error) {
+          // Another program, such as a virus scanner, can keep a file from being read for a moment.
+          return error.code !== "ENOENT";
+        }
+      };
       const timer = setInterval(() => {
         try {
           if (mine()) writeFileSync(path, `${token} ${++beats}`);
@@ -106,12 +113,15 @@ async function takeLock(path, newest, { staleMs, beatMs }) {
       }, beatMs);
       return {
         mine,
-        release() {
+        async release() {
           clearInterval(timer);
-          try {
-            if (mine()) rmSync(path, { force: true });
-          } catch {
-            // replaced later, because it no longer changes
+          // Left behind after the last try, it is replaced later, because it no longer changes.
+          for (let tries = 0; tries < 5 && mine(); tries++) {
+            try {
+              rmSync(path, { force: true });
+            } catch {
+              await sleep(50);
+            }
           }
         },
       };
@@ -157,25 +167,33 @@ export async function sendAfterTurn(job, load, { giveUpMs = GIVE_UP_MS, staleMs 
   }
   const file = stateFile({ stateDir }, job.transcript_path);
   const newest = claim(`${file}.note`, job.transcript_path, from);
-  const lock = await takeLock(`${file}.lock`, newest, { staleMs, beatMs });
-  if (!newest()) return;
-  // Without a lock there is one try, because several processes could be here.
-  if (!lock) return void (await run(job, load(), { ...deps, goOn: newest }));
-  const goOn = () => newest() && lock.mine();
-  const deadline = performance.now() + giveUpMs;
-  try {
-    while (goOn()) {
-      const again = await run(job, load(), { ...deps, goOn });
-      const until = again ? performance.now() + Math.max(0, again - Date.now()) : Infinity;
-      if (until > deadline) return;
-      while (performance.now() < until && goOn()) await sleep(Math.min(500, Math.max(0, until - performance.now())));
+  let deadline;
+  while (newest()) {
+    const lock = await takeLock(`${file}.lock`, newest, { staleMs, beatMs });
+    if (!lock) {
+      // Without a lock there is one try, because several processes could be here.
+      if (newest()) await run(job, load(), { ...deps, goOn: newest });
+      return;
     }
-  } finally {
-    lock.release();
+    const goOn = () => newest() && lock.mine();
+    deadline ??= performance.now() + giveUpMs;
+    try {
+      while (goOn()) {
+        const again = await run(job, load(), { ...deps, goOn });
+        if (!goOn()) break;
+        const until = again ? performance.now() + Math.max(0, again - Date.now()) : Infinity;
+        if (until > deadline) return;
+        while (performance.now() < until && goOn()) await sleep(Math.min(500, Math.max(0, until - performance.now())));
+      }
+    } finally {
+      await lock.release();
+    }
   }
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const job = JSON.parse(process.argv[2]);
   await sendAfterTurn(job, () => loadConfig({ cwd: job.cwd })).catch(() => {});
+  // Whatever is still open, this process never outlives its work.
+  process.exit();
 }
