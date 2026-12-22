@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadConfig } from "./config.mjs";
 import { contentOf, readContent, rememberContent } from "./content.mjs";
@@ -56,31 +56,57 @@ const TIME_BUDGET_MS = 20_000;
 // After Uncoil could not be reached, turns are left for later this long instead of making the person wait each time.
 const DOWN_PAUSE_MS = 60_000;
 
+// In the terminal, Claude Code writes its last reply to the session about a tenth of a second after it starts the Stop hook.
+const WRITE_WAIT_MS = 2_000;
+
+const words = (text) => text.replace(/\s+/g, " ").trim();
+
+/** Whether the turn's last reply is in the session file. Newer Claude Code versions name the reply's text in the hook input. */
+function hasLastReply(turn, reply) {
+  const call = turn?.calls.at(-1);
+  if (!call) return false;
+  if (call.stopReason && call.stopReason !== "tool_use") return true;
+  return call.toolIds.length === 0 && (!reply || words(reply).endsWith(words(call.text)));
+}
+
 /** Sends every finished turn that has not been sent yet. Never throws. */
 export async function run(input, config = loadConfig(), deps = {}) {
   const log = (...args) => config.debug && console.error("[uncoil-claude-code]", ...args);
   if (!config.apiKey) return log("no UNCOIL_API_KEY; skipping");
   if (!input?.transcript_path) return log("hook input has no transcript_path; skipping");
 
+  const now = deps.now ?? Date.now;
+  const stopped = (input.hook_event_name ?? "Stop") === "Stop";
+  const reply = typeof input.last_assistant_message === "string" ? input.last_assistant_message : "";
   let session;
   try {
-    session = parseTranscript(readFileSync(input.transcript_path, "utf8"), readAgents(input.transcript_path));
+    const read = () => parseTranscript(readFileSync(input.transcript_path, "utf8"), readAgents(input.transcript_path));
+    const size = () => statSync(input.transcript_path).size;
+    let readSize = size();
+    session = read();
+    const waitUntil = now() + (deps.writeWaitMs ?? WRITE_WAIT_MS);
+    while (stopped && config.enabled && session.turns.length && !hasLastReply(session.turns.at(-1), reply) && now() < waitUntil) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      if (size() === readSize) continue;
+      readSize = size();
+      session = read();
+    }
   } catch (error) {
     return log("cannot read transcript:", error.message);
   }
 
-  // The Stop hook runs when Claude Code finishes answering, so the last turn is complete too.
+  // The Stop hook runs when Claude Code finishes answering, so the last turn is complete too. When its last reply never
+  // showed up, the turn waits for a later one, because a turn is sent only once.
   const last = session.turns.at(-1);
-  if (last && (input.hook_event_name ?? "Stop") === "Stop") last.done = true;
+  if (last && stopped) last.done = !reply || hasLastReply(last, reply);
 
   const file = stateFile(config, input.transcript_path);
   const contentFile = `${file}.content`;
   if (!existsSync(contentFile)) copyContent(contentFile, config.stateDir, session.turns.map((turn) => turn.id));
-  if (last?.done) rememberContent(contentFile, last.id, config.enabled ? config.content : "off");
+  if (last && stopped) rememberContent(contentFile, last.id, config.enabled ? config.content : "off");
   if (!config.enabled) return log("turned off");
   const state = readState(file);
   if (!existsSync(file)) state.turns = sentElsewhere(config.stateDir, session.turns.map((turn) => turn.id));
-  const now = deps.now ?? Date.now;
   if (state.pausedUntil > now()) return log("waiting after a rate limit or a lost connection; sending after a later turn");
   state.pausedUntil = 0;
   const deadline = now() + (deps.timeBudgetMs ?? TIME_BUDGET_MS);

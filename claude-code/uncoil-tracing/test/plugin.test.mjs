@@ -432,6 +432,22 @@ test("cache writes kept for an hour are sent apart from the total, and left out 
   assert.equal(disk.sent[1].metadata.usage, undefined);
 });
 
+test("a last reply that Claude Code writes after the hook started is waited for, and a turn without it is sent later", async () => {
+  const disk = sessionOnDisk();
+  const lines = [asks(0, "p1"), says(1, "m1", usage(1000, 10), [uses("t1", "Read")]), returns(2, "t1")];
+  const reply = says(3, "m2", usage(2000, 10));
+  const stop = (deps) => run({ transcript_path: disk.path, hook_event_name: "Stop", last_assistant_message: "secret answer" }, disk.config, { fetchImpl: async (url, init) => { disk.sent.push(JSON.parse(init.body)); return { ok: true, status: 202 }; }, ...deps });
+  disk.main(lines);
+  await stop({ writeWaitMs: 60 });
+  assert.equal(disk.sent.length, 0, "not sent without its last reply");
+  setTimeout(() => disk.main([...lines, reply]), 120);
+  await stop();
+  assert.equal(disk.input(), 3000);
+  disk.main([...lines, reply, asks(10, "p2"), { ...says(11, "m3", usage(4000, 10)), message: { ...says(11, "m3", usage(4000, 10)).message, stop_reason: null } }]);
+  await stop({ writeWaitMs: 0 });
+  assert.equal(disk.input(), 7000, "older versions write no stop reason, so the text of the reply decides");
+});
+
 test("a call made in fast mode is marked, next to its cache writes, and other calls are not", async () => {
   const disk = sessionOnDisk();
   disk.main([asks(0, "p1"), says(1, "m1", { ...usage(10, 10, 800), speed: "fast" }), says(2, "m2", { ...usage(20, 10), speed: "fast" }), says(3, "m3", { ...usage(30, 10), speed: "standard" })]);

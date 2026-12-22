@@ -2,7 +2,7 @@
 
 Sends each finished Claude Code turn to your Uncoil project as one run: every model call with its model, tokens and timing, and every tool call with its name, timing and whether it failed. Prompts, answers and tool text stay on your machine unless you turn on full content; a failed step sends only its first error line, cleaned. Turns from one session group into one conversation, and runs carry a `claude-code` tag. When the repository's origin is on GitHub, runs also carry a `github:owner/name` tag, so the "Fix with Claude Code" button in Uncoil opens your own clone of that repository.
 
-It has no dependencies. Sending happens right after each answer, usually in well under a second, and stops after 20 seconds at most. If Uncoil cannot be reached, the plugin gives up after about a second, or eight when the server does not answer, waits a minute before trying again, and sends the turn after a later one.
+It has no dependencies. Sending happens right after each answer, once that answer is in the session file, usually in well under a second, and stops after 20 seconds at most. If Uncoil cannot be reached, the plugin gives up after about a second, or eight when the server does not answer, waits a minute before trying again, and sends the turn after a later one.
 
 ## Install
 
@@ -53,7 +53,9 @@ Subagents are part of the turn that started them. Their model calls and tool cal
 
 The calls Claude Code makes to summarize a conversation, when you type `/compact` or when it runs out of room, are counted in the turn that was open, or under the subagent whose work was summarized. Only their model, tokens and timing are sent, also with full content on: never the summary or what you typed after `/compact`. A summary goes out after the next answer. Older Claude Code versions do not record these calls, so they are missing there.
 
-Web searches are not complete yet: Claude Code runs each search in a separate model call that it does not write to the session, so that call and the search fee are missing.
+Some calls are not in the files Claude Code writes, so they are missing: the one behind each web search, with its search fee, and small ones it makes on its own, such as naming the session.
+
+Plugin 0.4.2 and older often missed the last reply of a turn in the terminal, because Claude Code writes it just after the hook starts. `npx uncoil-spend --send` adds those from the session files that are still on your machine.
 
 ## How it works
 
