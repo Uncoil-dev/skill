@@ -41,4 +41,4 @@ Give the run id, the failing step, the cause and one concrete change. Make the c
 
 ## 5. Check the fix
 
-Once the fix is live, offer to save a note on it: `npx @uncoil.dev/sdk fix <run id> "what changed"`. After new runs have come in, call `check_fix` with the run id, or run `npx @uncoil.dev/sdk verify <run id>`. Both compare the runs before and after the note. Only `fixed` means fixed; with few runs the answer is too early to tell, so report the counts.
+Once the fix is live, offer to save a note on it: `npx @uncoil.dev/sdk fix <run id> "what changed"`. After new runs have come in, call `check_fix` with the run id. It compares the runs before and after the note. Without the trace tools, list the new failures with `npx @uncoil.dev/sdk runs --failed --since 24h` and say that this is not a full check. Only `fixed` means fixed; with few runs the answer is too early to tell, so report the counts.
