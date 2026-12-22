@@ -1,6 +1,10 @@
 // Turns a Claude Code session transcript (one JSON object per line) into a list of turns.
 // A turn starts at a prompt the person typed and holds every model call and tool call until the next prompt.
 
+// uncoil-spend ships a copy of this file as spend/src/claude-session.mjs, and scripts/validate.mjs checks that the two match.
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { basename, join } from "node:path";
+
 function textOf(content) {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
@@ -55,7 +59,7 @@ function addLine(turn, line) {
       const previous = turn.calls.at(-1);
       const lastTool = turn.tools.at(-1);
       const startedAt = Math.max(previous?.endedAt ?? turn.startedAt ?? at ?? 0, lastTool?.endedAt ?? 0) || at;
-      call = { id: message.id ?? line.uuid ?? `call-${turn.calls.length + 1}`, model: message.model, startedAt, endedAt: at, text: "", toolIds: [], inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWriteLongTokens: 0 };
+      call = { id: message.id ?? line.uuid ?? `call-${turn.calls.length + 1}`, cwd: line.cwd, model: message.model, startedAt, endedAt: at, text: "", toolIds: [], inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, cacheWriteLongTokens: 0 };
       turn.calls.push(call);
       // History copied into a forked session names the session that made the call.
       turn.sessionId ??= line.requestSessionId;
@@ -96,6 +100,8 @@ function addLine(turn, line) {
   }
 }
 
+const hasAnswered = (turn) => turn.calls.at(-1)?.stopReason === "end_turn";
+
 /** A subagent's model call is complete once something follows it: its tools returned, another call started, or it ended the work. */
 function isComplete(work, call) {
   if (call !== work.calls.at(-1)) return true;
@@ -103,9 +109,41 @@ function isComplete(work, call) {
   return tools.length ? tools.every((tool) => tool.returned) : Boolean(call.stopReason && call.stopReason !== "tool_use");
 }
 
+/** The files Claude Code writes next to a session for its subagents, including nested ones. */
+export function readAgents(transcriptPath) {
+  const agents = [];
+  const walk = (dir) => {
+    let entries = [];
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      // no subagents
+    }
+    for (const entry of entries) {
+      const path = join(dir, entry.name);
+      if (entry.isDirectory()) walk(path);
+      else if (/^agent-.+\.jsonl$/.test(entry.name)) {
+        try {
+          const agent = { id: basename(entry.name, ".jsonl").slice("agent-".length), text: readFileSync(path, "utf8"), changedAt: statSync(path).mtimeMs };
+          try {
+            agent.meta = JSON.parse(readFileSync(path.replace(/\.jsonl$/, ".meta.json"), "utf8"));
+          } catch {
+            // older versions have no details file
+          }
+          agents.push(agent);
+        } catch {
+          // an unreadable file is tried again after the next turn
+        }
+      }
+    }
+  };
+  walk(join(transcriptPath.replace(/\.jsonl$/, ""), "subagents"));
+  return agents;
+}
+
 /**
  * Reads a session and the files of its subagents, given as { id, meta, text }.
- * `turns` holds the main conversation. A turn with `follows` is the reply to a finish notice and belongs to that earlier turn's run.
+ * `turns` holds the main conversation. A turn with `follows` was not typed by the person and belongs to that earlier turn's run.
  * `agentCalls` holds each subagent model call once, with its tools and the turn that started the subagent.
  */
 export function parseTranscript(text, agents = []) {
@@ -134,6 +172,12 @@ export function parseTranscript(text, agents = []) {
         next.follows = starter.follows ?? starter;
       }
       turn = next;
+      turns.push(turn);
+      continue;
+    }
+    // A stop hook can send Claude back to work after its answer. That answer was already sent, so what follows continues the same run.
+    if (turn && line.type === "user" && line.isMeta && hasAnswered(turn)) {
+      turn = { ...newTurn(line.uuid ?? `turn-${turns.length + 1}`, ms(line.timestamp), textOf(line.message?.content)), follows: turn.follows ?? turn };
       turns.push(turn);
       continue;
     }

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { autopsy, groupBy } from "../src/analyze.mjs";
@@ -38,6 +38,7 @@ test("cost: cache reads are cheap, cache writes cost 25% more than input", () =>
   assert.equal(costOf("claude-sonnet-5-5-20261201", { input: 1e6 }), 2);
   assert.equal(costOf("claude-sonnet-5-5", { cacheRead: 1e6 }), 0.1);
   assert.equal(costOf("claude-sonnet-5-5", { cacheWrite: 1e6 }), 2.5);
+  assert.equal(costOf("claude-sonnet-5-5", { cacheWrite: 1e6, cacheWriteLong: 1e6 }), 4, "writes kept for an hour cost twice the input price");
   assert.equal(costOf("some-new-model", { input: 5 }), undefined);
 });
 
@@ -95,6 +96,45 @@ test("send uses the tracing plugins' ids, so a turn they already sent is updated
   assert.equal(spans[0].spanId, id(runId, "model", "m1"));
   assert.equal(seen[0].url, "https://x/api/ingest");
   assert.equal(seen[0].auth, "Bearer k");
+});
+
+test("send gives every call the id and start time the tracing plugins give it", async () => {
+  const claudePlugin = "../../claude-code/uncoil-tracing";
+  const plugin = { ...(await import(`${claudePlugin}/src/parse.mjs`)), ...(await import(`${claudePlugin}/src/send.mjs`)) };
+  const codexPlugin = { ...(await import("../../codex/uncoil/src/parse.mjs")), ...(await import("../../codex/uncoil/src/send.mjs")) };
+  const config = { content: "redacted", tags: [], maxChars: 100 };
+  const key = (span) => `${span.runId} ${span.spanId} ${span.createdAt} ${span.inputTokens} ${span.outputTokens}`;
+  const models = (spans) => spans.filter((span) => span.spanType === "llm_call").map(key).sort();
+
+  const agentUse = { content: [{ type: "tool_use", id: "t1", name: "Agent", input: {} }], stop_reason: "tool_use" };
+  const starts = asst("2026-12-01T10:00:03Z", "m1", { input_tokens: 10, output_tokens: 5 });
+  Object.assign(starts.message, agentUse);
+  const text = jl(prompt("2026-12-01T10:00:00Z", "p1", "Go"), starts, { type: "user", timestamp: "2026-12-01T10:00:09Z", message: { content: [{ type: "tool_result", tool_use_id: "t1", content: "ok" }] } }, asst("2026-12-01T10:00:12Z", "m2", { input_tokens: 20, output_tokens: 5 }), prompt("2026-12-01T10:01:00Z", "p2", "Next"));
+  const agents = [{ id: "a1", meta: { toolUseId: "t1", finished: true }, text: jl(prompt("2026-12-01T10:00:04Z", "ap1", "Look"), asst("2026-12-01T10:00:06Z", "am1", { input_tokens: 5000, output_tokens: 5 })) }];
+  const session = plugin.parseTranscript(text, agents);
+  const sent = [...session.turns.flatMap((turn) => plugin.turnSpans(session, turn, config)), ...session.agentCalls.flatMap((item) => plugin.agentCallSpans(session, item, config))];
+  const mine = spansFor(parseClaude(text, "s1.jsonl", agents));
+  assert.equal(mine.length, 3);
+  assert.deepEqual(models(mine), models(sent));
+
+  const codexText = readFileSync(new URL("../../codex/uncoil/test/fixtures/basic.jsonl", import.meta.url), "utf8");
+  const codexSession = codexPlugin.parseTranscript(codexText);
+  const codexSpans = spansFor(parseCodex(codexText));
+  assert.ok(codexSpans.length > 0);
+  assert.deepEqual(models(codexSpans), models(codexSession.turns.filter((turn) => turn.done).flatMap((turn) => codexPlugin.turnSpans(codexSession, turn, config))));
+  assert.equal(spansFor(parseCodex(codexText.split("\n").filter((line) => !line.includes("task_complete")).join("\n")), 0).length, 0, "an unfinished Codex turn waits");
+});
+
+test("a subagent belongs to the prompt that started it, and calls copied into a forked session count once", () => {
+  const home = mkdtempSync(join(tmpdir(), "spend-"));
+  const dir = join(home, ".claude", "projects", "shop");
+  mkdirSync(join(dir, "s1", "subagents"), { recursive: true });
+  const text = jl(prompt("2026-12-01T10:00:00Z", "p1", "Fix it"), asst("2026-12-01T10:00:01Z", "m1", { input_tokens: 10, output_tokens: 5 }));
+  writeFileSync(join(dir, "s1.jsonl"), text);
+  writeFileSync(join(dir, "s2.jsonl"), text.replaceAll('"sessionId":"s1"', '"sessionId":"s2"'));
+  writeFileSync(join(dir, "s1", "subagents", "agent-a1.jsonl"), jl({ ...asst("2026-12-01T10:00:02Z", "am1", { input_tokens: 5000, output_tokens: 5 }), isSidechain: true }));
+  const calls = readAll({ home, tool: "claude" });
+  assert.deepEqual(calls.map((c) => [c.callId, c.agent, c.turn]), [["m1", false, "Fix it"], ["am1", true, "Fix it"]]);
 });
 
 test("bad options give a clear message", () => {

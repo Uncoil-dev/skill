@@ -36,14 +36,17 @@ export function priceOf(model = "") {
 
 /** Cache writes cost 1.25x the input price on Anthropic models. */
 export const CACHE_WRITE_FACTOR = 1.25;
+/** Writes kept for an hour cost 2x. */
+const LONG_CACHE_WRITE_FACTOR = 2;
 
 /**
  * Cost of one model call in USD, or undefined for a model without a known price.
  * `input` is uncached input, `cacheRead` and `cacheWrite` are cached parts, all counted separately.
+ * `cacheWriteLong` is the part of `cacheWrite` kept for an hour.
  */
-export function costOf(model, { input = 0, cacheRead = 0, cacheWrite = 0, output = 0 }) {
+export function costOf(model, { input = 0, cacheRead = 0, cacheWrite = 0, cacheWriteLong = 0, output = 0 }) {
   const price = priceOf(model);
   if (!price) return undefined;
   const [i, o, c] = price;
-  return (input * i + cacheRead * c + cacheWrite * i * CACHE_WRITE_FACTOR + output * o) / 1e6;
+  return (input * i + cacheRead * c + (cacheWrite - cacheWriteLong) * i * CACHE_WRITE_FACTOR + cacheWriteLong * i * LONG_CACHE_WRITE_FACTOR + output * o) / 1e6;
 }

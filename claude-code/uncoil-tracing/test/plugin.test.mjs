@@ -374,3 +374,17 @@ test("cache writes kept for an hour are sent apart from the total, and left out 
   assert.deepEqual(disk.sent[0].metadata.usage, { cache_creation: { ephemeral_1h_input_tokens: 800 } });
   assert.equal(disk.sent[1].metadata.usage, undefined);
 });
+
+test("work after a stop hook sends Claude back is counted in the same run", async () => {
+  const disk = sessionOnDisk();
+  const main = [asks(0, "p1"), says(1, "m1", usage(1000, 10))];
+  disk.main(main);
+  await disk.stop();
+  disk.main([...main, asks(2, "h1", "Stop hook feedback: secret", { isMeta: true }), says(3, "m2", usage(2000, 10), [uses("t1", "Bash")]), returns(4, "t1"), asks(4.5, "x1", "a reminder", { isMeta: true }), says(5, "m3", usage(3000, 10))]);
+  await disk.stop();
+  await disk.stop();
+  assert.equal(disk.input(), 6000);
+  assert.equal(new Set(disk.sent.map((span) => span.runId)).size, 1);
+  assert.equal(disk.sent.filter((span) => span.spanType === "run_end").length, 1);
+  assert.ok(!JSON.stringify(disk.sent).includes("secret"));
+});

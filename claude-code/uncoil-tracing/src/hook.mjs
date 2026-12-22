@@ -1,43 +1,11 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { loadConfig } from "./config.mjs";
-import { parseTranscript } from "./parse.mjs";
+import { parseTranscript, readAgents } from "./parse.mjs";
 import { agentCallSpans, id, postSpan, turnSpans } from "./send.mjs";
 
 function stateFile(config, transcriptPath) {
   return join(config.stateDir, `${id(transcriptPath)}.json`);
-}
-
-/** The files Claude Code writes next to a session for its subagents, including nested ones. */
-function readAgents(transcriptPath) {
-  const agents = [];
-  const walk = (dir) => {
-    let entries = [];
-    try {
-      entries = readdirSync(dir, { withFileTypes: true });
-    } catch {
-      // no subagents
-    }
-    for (const entry of entries) {
-      const path = join(dir, entry.name);
-      if (entry.isDirectory()) walk(path);
-      else if (/^agent-.+\.jsonl$/.test(entry.name)) {
-        try {
-          const agent = { id: basename(entry.name, ".jsonl").slice("agent-".length), text: readFileSync(path, "utf8") };
-          try {
-            agent.meta = JSON.parse(readFileSync(path.replace(/\.jsonl$/, ".meta.json"), "utf8"));
-          } catch {
-            // older versions have no details file
-          }
-          agents.push(agent);
-        } catch {
-          // an unreadable file is tried again after the next turn
-        }
-      }
-    }
-  };
-  walk(join(transcriptPath.replace(/\.jsonl$/, ""), "subagents"));
-  return agents;
 }
 
 /** Finished turns and subagent calls, spans already accepted from unfinished ones, and when a rate limit ends. */

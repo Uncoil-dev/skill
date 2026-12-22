@@ -56,7 +56,7 @@ Costs use list prices per model, with cache reads at the cached price and cache 
 UNCOIL_API_KEY=uncoil_sk_live_... npx uncoil-spend --send --days 30
 ```
 
-This sends model, token counts, timing, session id and the repo folder name, so your history shows on the [Costs page](https://www.uncoil.dev/docs) split by repo and session. Prompts, answers and code are never sent. It uses the same ids as the [Claude Code](../claude-code/uncoil-tracing) and [Codex](../codex/uncoil) tracing plugins, so a turn the plugin already sent is updated, not counted twice.
+This sends model, token counts, timing, session id and the repo folder name, so your history shows on the [Costs page](https://www.uncoil.dev/docs) split by repo and session. Prompts, answers and code are never sent. It uses the same ids and start times as the [Claude Code](../claude-code/uncoil-tracing) and [Codex](../codex/uncoil) tracing plugins, so a turn a plugin already sent shows once on the Costs page. A reply or Codex turn that is still being written is left out until it is finished.
 
 ## Test
 

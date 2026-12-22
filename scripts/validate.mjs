@@ -54,6 +54,10 @@ if (tracingListed?.source !== "./claude-code/uncoil-tracing") fail("marketplace.
 const tracingHooks = json("claude-code/uncoil-tracing/hooks/hooks.json");
 if (!tracingHooks.hooks?.Stop?.[0]?.hooks?.[0]?.command?.includes("${CLAUDE_PLUGIN_ROOT}/src/hook.mjs")) fail("claude-code tracing: Stop hook must run src/hook.mjs");
 
+if (readFileSync(join(root, "claude-code/uncoil-tracing/src/parse.mjs"), "utf8") !== readFileSync(join(root, "spend/src/claude-session.mjs"), "utf8")) {
+  fail("spend/src/claude-session.mjs must be a copy of claude-code/uncoil-tracing/src/parse.mjs");
+}
+
 const antigravity = json(".antigravity-plugin/plugin.json");
 for (const key of ["name", "displayName", "description", "version", "logo", "suggestedPrompts", "author"]) {
   if (!antigravity[key]) fail(`antigravity plugin.json: missing "${key}"`);

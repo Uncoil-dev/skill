@@ -109,7 +109,7 @@ export async function postSpan(config, span, { fetchImpl = fetch, retries = 2 } 
 const iso = (time, turn) => new Date(time ?? turn.startedAt ?? Date.now()).toISOString();
 const withoutEmpty = (spans) => spans.map((span) => Object.fromEntries(Object.entries(span).filter(([, value]) => value !== undefined)));
 
-/** What every span of a turn's run shares. A turn that only answers a finish notice belongs to the run that started the work. */
+/** What every span of a turn's run shares. A turn the person did not type belongs to the run it follows. */
 function runFields(session, turn, config) {
   const owner = turn.follows ?? turn;
   const sessionId = owner.sessionId ?? session.sessionId;

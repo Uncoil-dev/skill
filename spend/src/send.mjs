@@ -1,5 +1,5 @@
 // Optional: send the spend (never prompts, answers or code) to an Uncoil project so it shows on the Costs page.
-// Ids match the Claude Code and Codex tracing plugins, so a turn they already sent is updated, not counted twice.
+// Ids and start times match the Claude Code and Codex tracing plugins: Uncoil needs both to see that a step was already sent.
 import { createHash } from "node:crypto";
 
 const id = (...parts) => createHash("sha1").update(parts.join("|")).digest("hex").slice(0, 32);
@@ -11,20 +11,27 @@ export function hostFor(env = process.env) {
   return (env.UNCOIL_HOST || HOSTS[region] || HOSTS.eu).replace(/\/+$/, "");
 }
 
-export function spansFor(calls) {
+// Work without an end mark is over once its turn has been quiet this long, for example after an interrupt.
+const QUIET_MS = 60 * 60 * 1000;
+
+export function spansFor(calls, now = Date.now()) {
+  const lastAt = new Map();
+  for (const c of calls) lastAt.set(c.turnId, Math.max(lastAt.get(c.turnId) ?? 0, c.at));
   const spans = [];
   const codex = new Map();
   for (const c of calls) {
+    // A call or Codex turn still being written would be stored with only part of its tokens.
+    if (!c.complete && now - lastAt.get(c.turnId) < QUIET_MS) continue;
     const runId = id(c.sessionId, c.turnId ?? "none");
     const base = { runId, sessionId: c.sessionId, tags: [c.tool === "codex" ? "codex" : "claude-code", `repo:${c.repo}`, "uncoil-spend"], traceName: c.tool === "codex" ? "Codex turn" : "Claude Code turn", spanType: "llm_call", modelId: c.model, input: "[not sent]", output: "[not sent]" };
     if (c.tool === "codex") {
-      const t = codex.get(runId) ?? { ...base, spanId: id(runId, "model"), createdAt: new Date(c.at).toISOString(), inputTokens: 0, outputTokens: 0 };
+      const t = codex.get(runId) ?? { ...base, spanId: id(runId, "model"), createdAt: new Date(c.startedAt ?? c.at).toISOString(), inputTokens: 0, outputTokens: 0 };
       t.inputTokens += c.input + c.cacheRead;
       t.outputTokens += c.output;
       codex.set(runId, t);
       continue;
     }
-    spans.push({ ...base, spanId: id(runId, "model", c.callId), createdAt: new Date(c.at).toISOString(), latencyMs: 0, inputTokens: c.input + c.cacheRead + c.cacheWrite, outputTokens: c.output, metadata: { source: "uncoil-spend", cacheReadTokens: c.cacheRead, cacheWriteTokens: c.cacheWrite, subagent: c.agent } });
+    spans.push({ ...base, spanId: id(runId, "model", c.callId), createdAt: new Date(c.startedAt ?? c.at).toISOString(), latencyMs: 0, inputTokens: c.input + c.cacheRead + c.cacheWrite, outputTokens: c.output, metadata: { source: "uncoil-spend", cacheReadTokens: c.cacheRead, cacheWriteTokens: c.cacheWrite, ...(c.cacheWriteLong ? { usage: { cache_creation: { ephemeral_1h_input_tokens: c.cacheWriteLong } } } : {}), subagent: c.agent } });
   }
   return [...spans, ...codex.values()];
 }
