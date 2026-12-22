@@ -63,18 +63,34 @@ const UNNAMED_WAIT_MS = 300;
 
 const words = (text) => text.replace(/\s+/g, " ").trim();
 
+/** Whether the call's text is the end of the reply that the hook input names. */
+function isNamed(call, reply) {
+  const [named, written] = [words(reply), words(call.text)];
+  return written !== "" && (named.endsWith(written) || written.endsWith(named));
+}
+
 /** Whether the turn's last reply is in the session file. Newer Claude Code versions name the reply's text in the hook input. */
 function hasLastReply(turn, reply) {
   const call = turn?.calls.at(-1);
   if (!call || turn.waiting) return false;
   if (call.stopReason && call.stopReason !== "tool_use") return true;
-  if (call.toolIds.length) return false;
-  const [named, written] = [words(reply), words(call.text)];
-  return !named || (written !== "" && (named.endsWith(written) || written.endsWith(named)));
+  return call.toolIds.length === 0 && (!reply || isNamed(call, reply));
 }
 
-/** Another Stop hook or background work can already have asked Claude to go on. It does so only once every Stop hook has ended. */
+/** Work that Claude was sent back to, by another Stop hook or by background work, with no reply written yet. */
 const notStarted = (turn) => Boolean(turn.follows) && turn.calls.length === 0;
+
+/**
+ * The turn this Stop hook runs for. It is the last one, unless Claude was already sent on to work that starts only once
+ * every Stop hook has ended. Then it is the turn before, if no hook ran for that one yet and it holds the named reply.
+ */
+function stoppedTurn(turns, handled, reply) {
+  const last = turns.at(-1);
+  if (!last || !notStarted(last)) return last;
+  const before = turns.findLast((turn) => !notStarted(turn));
+  const call = before?.calls.at(-1);
+  return call && !handled.has(before.id) && (!reply || isNamed(call, reply)) ? before : last;
+}
 
 /** Sends every finished turn that has not been sent yet. Never throws. */
 export async function run(input, config = loadConfig(), deps = {}) {
@@ -85,6 +101,8 @@ export async function run(input, config = loadConfig(), deps = {}) {
   const now = deps.now ?? Date.now;
   const stopped = (input.hook_event_name ?? "Stop") === "Stop";
   const reply = typeof input.last_assistant_message === "string" ? input.last_assistant_message : "";
+  const file = stateFile(config, input.transcript_path);
+  const contentFile = `${file}.content`;
   const deadline = now() + (deps.timeBudgetMs ?? TIME_BUDGET_MS);
   let session;
   let answered;
@@ -93,7 +111,7 @@ export async function run(input, config = loadConfig(), deps = {}) {
     const size = () => statSync(input.transcript_path).size;
     let readSize = size();
     session = read();
-    answered = session.turns.findLast((turn) => !notStarted(turn))?.id;
+    answered = stoppedTurn(session.turns, readContent(contentFile), reply)?.id;
     const isWritten = () => session.turns.some((turn, index) => (turn.id === answered || index === session.turns.length - 1) && hasLastReply(turn, reply));
     const waitUntil = now() + (deps.writeWaitMs ?? (reply ? WRITE_WAIT_MS : UNNAMED_WAIT_MS));
     while (stopped && config.enabled && answered && !isWritten() && now() < waitUntil) {
@@ -111,8 +129,6 @@ export async function run(input, config = loadConfig(), deps = {}) {
   const last = session.turns.at(-1);
   if (last && stopped) last.done = !notStarted(last) && (!reply || hasLastReply(last, reply));
 
-  const file = stateFile(config, input.transcript_path);
-  const contentFile = `${file}.content`;
   if (!existsSync(contentFile)) copyContent(contentFile, config.stateDir, session.turns.map((turn) => turn.id));
   if (last && stopped) for (const turnId of new Set([answered, last.id])) rememberContent(contentFile, turnId, config.enabled ? config.content : "off");
   if (!config.enabled) return log("turned off");

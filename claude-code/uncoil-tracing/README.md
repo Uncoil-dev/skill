@@ -55,7 +55,7 @@ The calls Claude Code makes to summarize a conversation, when you type `/compact
 
 Some calls are not in the files Claude Code writes, so they are missing: the one behind each web search, with its search fee, and small ones it makes on its own, such as naming the session.
 
-Plugin 0.4.2 and older often missed the last reply of a turn in the terminal, because Claude Code writes it just after the hook starts. `npx uncoil-spend --send` adds those from the session files that are still on your machine, except replies Claude gave after another Stop hook sent it back to work.
+Plugin 0.4.2 and older often missed the last reply of a turn in the terminal, because Claude Code writes it just after the hook starts. `npx uncoil-spend --send` adds those from the session files that are still on your machine, except replies Claude gave after a background task finished or after another Stop hook sent it back to work.
 
 ## How it works
 

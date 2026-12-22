@@ -472,10 +472,18 @@ test("the hook does not wait for work that starts only after it, and that work i
     disk.main(lines);
     assert.ok((await timed(disk, input)) < 1000);
     assert.equal(disk.input(), 1000);
-    disk.main([...lines, says(3, "m2", usage(2000, 10))]);
+    setTimeout(() => disk.main([...lines, says(3, "m2", usage(2000, 10))]), 120);
     await disk.stop("s1", input);
-    assert.equal(disk.input(), 3000);
+    assert.equal(disk.input(), 3000, "its own hook waits for its reply");
   }
+  const older = sessionOnDisk();
+  older.config.content = "full";
+  const lines = [asks(0, "p1"), says(1, "m1", usage(1000, 10)), notice(2, "n1", "t0")];
+  older.main(lines);
+  setTimeout(() => older.main([...lines, says(3, "m2", usage(2000, 10), [{ type: "text", text: "later" }])]), 120);
+  await older.stop("s1", { last_assistant_message: "later" });
+  assert.equal(older.input(), 3000);
+  assert.ok(!JSON.stringify(older.sent).includes("secret"), "a turn no hook ran for keeps its text hidden");
   const tool = sessionOnDisk();
   tool.main([asks(0, "p1"), says(1, "m1", usage(1000, 10), [uses("t1", "StructuredOutput")]), returns(2, "t1")]);
   assert.ok((await timed(tool, {})) < 1000, "a run that ends on a tool names no reply");
