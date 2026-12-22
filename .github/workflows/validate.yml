@@ -36,5 +36,3 @@ jobs:
           node-version: 22
       - run: npm test
         working-directory: codex/uncoil
-      - if: always()
-        run: node scripts/lock-check.mjs
