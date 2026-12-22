@@ -8,43 +8,7 @@ function stateFile(config, transcriptPath) {
   return join(config.stateDir, `${id(transcriptPath)}.json`);
 }
 
-<<<<<<< HEAD
-/** Finished turns and subagent calls, spans already accepted from unfinished ones, and when a rate limit ends. */
-=======
-/** The files Claude Code writes next to a session for its subagents, including nested ones. */
-function readAgents(transcriptPath) {
-  const agents = [];
-  const walk = (dir) => {
-    let entries = [];
-    try {
-      entries = readdirSync(dir, { withFileTypes: true });
-    } catch {
-      // no subagents
-    }
-    for (const entry of entries) {
-      const path = join(dir, entry.name);
-      if (entry.isDirectory()) walk(path);
-      else if (/^agent-.+\.jsonl$/.test(entry.name)) {
-        try {
-          const agent = { id: basename(entry.name, ".jsonl").slice("agent-".length), text: readFileSync(path, "utf8") };
-          try {
-            agent.meta = JSON.parse(readFileSync(path.replace(/\.jsonl$/, ".meta.json"), "utf8"));
-          } catch {
-            // older versions have no details file
-          }
-          agents.push(agent);
-        } catch {
-          // an unreadable file is tried again after the next turn
-        }
-      }
-    }
-  };
-  walk(join(transcriptPath.replace(/\.jsonl$/, ""), "subagents"));
-  return agents;
-}
-
 /** Finished turns and subagent calls, spans already accepted from unfinished ones, spans that got no answer, and when a rate limit ends. */
->>>>>>> claude/project-thread-wbpzf3
 function readState(file) {
   try {
     const raw = JSON.parse(readFileSync(file, "utf8"));
