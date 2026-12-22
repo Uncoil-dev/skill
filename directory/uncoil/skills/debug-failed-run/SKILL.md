@@ -10,7 +10,7 @@ This skill uses the `uncoil-traces` MCP server (tools `find_failed_runs`, `list_
 
 ## 0. Check the connection
 
-The server reads the key from the `UNCOIL_API_KEY` environment variable of the editor process. If the tools are missing or return 401, tell the user to set that variable and restart the editor. Never ask for the key in chat, never write it into a file or config.
+The server reads the key from the `UNCOIL_API_KEY` environment variable of the editor process. `login` saves the key to `.env.local`, which editors do not load. If the tools are missing or return 401, tell the user to set that variable in the shell or system they start the editor from, and restart the editor. Until then, work from the terminal in the folder with `.env.local`: `npx @uncoil.dev/sdk runs --failed` finds the run and `npx @uncoil.dev/sdk report <run id>` shows its failing step and error. Both work in Python projects too. Never ask for the key in chat, never write it into a file or config.
 
 ## 1. Find the run
 
@@ -20,7 +20,9 @@ The server reads the key from the `UNCOIL_API_KEY` environment variable of the e
 
 ## 2. Read the run
 
-Call `get_run` with the run id. It returns totals, the first error and up to five failing steps. Work from the first failing step: later errors are usually fallout from it. Text is redacted and cut to 300 characters, so do not claim details that are not shown.
+Call `get_run` with the run id. It returns totals, the first error, up to five failing steps, and the run's steps in start order with an id each. `FAILED` marks where an error started. Work from the first failing step: later errors are usually fallout from it. A long run shows the failures and the steps around them; `fromStep` reads the others.
+
+Then call `get_span` with the run id and a step id to read what went in and came out. Start with the failing step, then the steps before it that gave it its input: a wrong or empty value there is often the real cause. Text is redacted and cut (300 characters in `get_run`, 8 KB a side in `get_span`), so do not claim details that are not shown.
 
 ## 3. Find the cause in the code
 
@@ -31,8 +33,12 @@ Search the project for the tool, model call or function named in the failing ste
 | Timeout, 429, 5xx | Provider or network; add retry or backoff |
 | Validation or bad arguments | The model called a tool with the wrong input; fix the schema or prompt |
 | Exception in own code | Ordinary bug; fix it |
-| Empty or wrong output, no error | Not visible here; read the trace in the dashboard |
+| Empty or wrong output, no error | An earlier step returned something empty or wrong; follow it back with `get_span` |
 
 ## 4. Propose the fix
 
 Give the run id, the failing step, the cause and one concrete change. Make the change only if the user asked for it. If the run cannot be explained from what the server returned, say so and point to the run in the Uncoil dashboard.
+
+## 5. Check the fix
+
+Once the fix is live, offer to save a note on it: `npx @uncoil.dev/sdk fix <run id> "what changed"`. After new runs have come in, call `check_fix` with the run id, or run `npx @uncoil.dev/sdk verify <run id>`. Both compare the runs before and after the note. Only `fixed` means fixed; with few runs the answer is too early to tell, so report the counts.

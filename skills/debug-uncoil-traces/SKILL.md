@@ -32,7 +32,7 @@ Start with facts, not guesses. Work through the checks in order and stop at the 
 | Steps appear but are not nested | Work is not awaited inside the `span` callback or `with` block, or runs in a detached process or queue consumer. |
 | Some runs missing | `sampleRate` / `sample_rate` below 1. Sampling is per run; errors are still kept unless `keepErrors` is false. Set it to 1 while debugging. |
 | `Uncoil is receiving too much data` (429) | Lower volume with `sampleRate`, or upgrade the plan. Spans sent at that moment are lost. |
-| Cost is 0 | Expected until the code passes `calculateCost` / `calculate_cost` or `costUsd`. Uncoil never guesses prices. |
+| Cost is 0 | The step has no model name or token counts, or the model has no public list price. Set both on the step, or add a price under Model Definitions in the project's settings. Uncoil never guesses prices. |
 | A model call twice | Two recording paths on one call: wrapper plus framework callbacks, or wrapper plus manual `llmCall`. Keep one. |
 | Input or output cut off or redacted | By design: 10,000 character cap and secret removal. Use `captureInput` / `captureOutput` set to false for less. |
 

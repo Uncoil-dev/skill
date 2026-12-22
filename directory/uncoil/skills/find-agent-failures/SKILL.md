@@ -62,7 +62,7 @@ Split a group when its runs need different fixes. Merge groups that share one fi
 
 ### 5. Rank
 
-For each group record: failed runs, share of all failed runs, total cost of those runs (`costUsd` summed per run; if cost is zero the code never supplied a rate card, so say "cost unknown" instead of guessing), typical latency, and whether it is growing or shrinking by day. Order by runs first, then cost. Note groups that appear only after one `release` as likely regressions.
+For each group record: failed runs, share of all failed runs, total cost of those runs (`costUsd` summed per run; if a run with model calls shows zero, its model had no known price or no token counts, so say "cost unknown" instead of guessing), typical latency, and whether it is growing or shrinking by day. Order by runs first, then cost. Note groups that appear only after one `release` as likely regressions.
 
 ### 6. Write the report
 
