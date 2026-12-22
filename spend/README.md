@@ -48,7 +48,7 @@ The repo is the folder that holds `.git` above the session's working folder.
 
 ## Prices
 
-Costs use list prices per model, with cache reads at the cached price and cache writes at 1.25x the input price. On a subscription plan you pay less than shown. A model without a known price counts as $0 and is reported. Subagent calls are included.
+Costs use list prices per model, with cache reads at the cached price and cache writes at 1.25x the input price, or 2x when they are kept for an hour. Models that charge more for long prompts are priced that way. Fast mode is priced at the normal rate. On a subscription plan you pay less than shown. A model without a confirmed price shows as unknown, is named, and is left out of the total. Subagent calls are included.
 
 ## Send to Uncoil (optional)
 

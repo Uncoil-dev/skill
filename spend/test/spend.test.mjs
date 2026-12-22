@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { autopsy, groupBy } from "../src/analyze.mjs";
 import { main, parseArgs } from "../src/cli.mjs";
 import { costOf } from "../src/prices.mjs";
+import { render } from "../src/report.mjs";
 import { parseClaude, parseCodex, readAll } from "../src/read.mjs";
 import { send, spansFor } from "../src/send.mjs";
 
@@ -40,6 +41,23 @@ test("cost: cache reads are cheap, cache writes cost 25% more than input", () =>
   assert.equal(costOf("claude-sonnet-5-5", { cacheWrite: 1e6 }), 2.5);
   assert.equal(costOf("claude-sonnet-5-5", { cacheWrite: 1e6, cacheWriteLong: 1e6 }), 4, "writes kept for an hour cost twice the input price");
   assert.equal(costOf("some-new-model", { input: 5 }), undefined);
+});
+
+test("a model never takes another model's price, and long prompts use the higher rate", () => {
+  assert.equal(costOf("claude-opus-5-6", { input: 1e5, output: 1e5 }), 2.4);
+  assert.equal(costOf("claude-opus-5-6-20261215[1m]", { input: 1e5 }), costOf("claude-opus-5-6", { input: 1e5 }));
+  assert.equal(costOf("gpt-5.1-codex-mini", { input: 1e6 }), 0.25);
+  for (const model of ["claude-opus-5-7", "claude-opus-5-6-mini", "gpt-5.6-nova", "gpt-5.5-pro", "o3-pro", "constructor"]) assert.equal(costOf(model, { input: 5 }), undefined, model);
+  const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} is not ${b}`);
+  near(costOf("claude-haiku-5-5", { input: 40_000, cacheRead: 60_000 }), 0.0046);
+  near(costOf("claude-haiku-5-5", { input: 40_001, cacheRead: 60_000 }), 0.0230005);
+  near(costOf("gpt-6.2-sol", { input: 300_000, output: 1000 }), 1.215);
+  near(costOf("gpt-5.4-mini", { input: 300_000 }), 0.225);
+  const calls = parseClaude(claude.replaceAll("claude-sonnet-5-5", "claude-opus-9")).map((c) => ({ ...c, repo: "shop", cost: costOf(c.model, c) }));
+  const text = render(calls, { by: "model" });
+  assert.match(text, /no known price: claude-opus-9 \(4 calls\)/);
+  assert.match(text, /unknown/);
+  assert.ok(!text.includes("$0.000"));
 });
 
 test("a cache rewrite after 5+ idle minutes is called out with what it cost; a quick follow-up is not", () => {

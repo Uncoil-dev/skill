@@ -37,7 +37,7 @@ export function autopsy(calls) {
   const cold = [];
   mine.forEach((c, i) => {
     const gap = i ? c.at - mine[i - 1].at : 0;
-    const price = priceOf(c.model);
+    const price = priceOf(c.model, contextOf(c));
     if (!price || gap <= CACHE_TTL_MS || c.cacheWrite < COLD_MIN_WRITE) return;
     const wasted = (c.cacheWrite * (price[0] * CACHE_WRITE_FACTOR - price[2])) / 1e6;
     cold.push({ at: c.at, gapMin: Math.round(gap / 60000), tokens: c.cacheWrite, wasted });
@@ -57,7 +57,8 @@ export function autopsy(calls) {
   const turns = new Map();
   for (const c of calls) {
     const k = c.turnId ?? "(before first prompt)";
-    const t = turns.get(k) ?? { prompt: c.turn || "(no prompt)", cost: 0, calls: 0 };
+    const t = turns.get(k) ?? { prompt: c.turn || "(no prompt)", cost: 0, calls: 0, unpriced: 0 };
+    t.unpriced += c.cost === undefined ? 1 : 0;
     t.cost += c.cost ?? 0;
     t.calls += 1;
     turns.set(k, t);
