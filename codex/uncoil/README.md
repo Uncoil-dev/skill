@@ -53,7 +53,13 @@ Every trace carries the `codex` tag and the Codex session id, so a session reads
 
 ## What gets sent
 
-By default prompts, answers, tool input and tool output are replaced with `[hidden: N characters]`; the model, tokens, timing, tool names and exit codes are still sent. With `content` set to `full`, the text is sent too, cut to `max_chars`, after API keys, tokens, `PASSWORD=`/`SECRET=`-style values, passwords in connection strings and private keys are replaced with `[secret]`. Uncoil also masks emails, phone numbers and card numbers on arrival. This catches common patterns, not every secret, so leave full content off for work you do not want stored.
+By default prompts, answers, tool input and tool output are replaced with `[hidden: N characters]`; the model, tokens, timing, tool names and whether a tool failed (such as `exit code 1`) are still sent. With `content` set to `full`, the text is sent too, cut to `max_chars`, after API keys, tokens, `PASSWORD=`/`SECRET=`-style values, passwords in connection strings and private keys are replaced with `[secret]`. Uncoil also masks emails, phone numbers and card numbers on arrival. This catches common patterns, not every secret, so leave full content off for work you do not want stored.
+
+## Codex versions
+
+Works with old and new session files. Codex 0.150 changed how it writes them, and plugin versions before 0.2.3 sent those turns without the prompt and without marking failed commands. Turns that were already sent stay as they are.
+
+With newer models Codex runs its commands from a script, so a trace shows one `exec` step per script. The step is marked as failed when the script or any command, file change or MCP call in it failed.
 
 ## Costs
 

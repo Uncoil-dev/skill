@@ -33,6 +33,38 @@ function readUsage(usage) {
   return { input, cacheRead, cacheWrite, output: count(usage.output_tokens) };
 }
 
+// The lines Codex puts above a command's own output. Anchored to the start, so the output itself is never read as a result.
+const HEADER = String.raw`^(?:Chunk ID: .*\n)?(?:Wall time: .*\n)?Process `;
+const EXITED = new RegExp(`${HEADER}exited with code (-?\\d+)\\n|^Exit code: (-?\\d+)\\nWall time: `);
+const RUNNING = new RegExp(`${HEADER}running with (session) ID (\\w+)\\n|^Script running with (cell) ID (\\w+)\\n`);
+
+/** Why a step failed, or undefined. Only an exit code or one of Codex's own status words, because this is sent even when text is hidden. */
+function failure(exitCode, status) {
+  if (Number.isInteger(exitCode) && exitCode !== 0) return `exit code ${exitCode}`;
+  return ["failed", "error", "declined"].includes(status) ? status : undefined;
+}
+
+/** The result of one command, file change or MCP call. Codex 0.150 and newer write `item_completed`, older versions one event per kind. */
+function stepResult(p, at) {
+  if (p.type === "item_completed") {
+    const item = p.item ?? {};
+    return { id: item.id, startedAt: p.started_at_ms ?? at, output: item.aggregated_output, error: failure(item.exit_code, item.status) };
+  }
+  const refused = p.result?.Err !== undefined || p.result?.Ok?.isError === true;
+  return { id: p.call_id, startedAt: at, output: p.aggregated_output ?? p.stdout, error: failure(p.exit_code, p.status ?? (refused ? "failed" : undefined)) };
+}
+
+/** The step a result belongs to. Newer models run commands from an `exec` script, and those commands carry an id of their own, so the script that was running when they started is used. */
+function stepOf(turn, { id, startedAt }) {
+  return turn.tools.find((tool) => tool.callId === id) ?? (/^exec-/.test(id) ? turn.tools.findLast((tool) => tool.name === "exec" && tool.startedAt <= startedAt) : undefined);
+}
+
+/** `write_stdin` and `wait` report on a command or script that an earlier step left running. */
+function startedBy(turn, tool) {
+  const handle = tool.name === "write_stdin" ? `session ${tool.input?.session_id}` : tool.name === "wait" ? `cell ${tool.input?.cell_id}` : undefined;
+  return (handle && turn.tools.find((other) => other.running === handle && other.name !== tool.name)) || tool;
+}
+
 export function parseTranscript(text) {
   const lines = [];
   for (const raw of text.split("\n")) {
@@ -64,13 +96,20 @@ export function parseTranscript(text) {
       continue;
     }
     if (!turn) continue;
-    turn.endedAt = at ?? turn.endedAt;
+    // Lines after the end mark, such as a command that was still running, do not make the turn longer.
+    if (!turn.done) turn.endedAt = at ?? turn.endedAt;
 
     if (line.type === "turn_context" && p.model) turn.model = p.model;
     else if (line.type === "event_msg") {
       if (p.type === "user_message" && !turn.prompt) turn.prompt = String(p.message ?? "");
       else if (p.type === "agent_message") turn.answer = String(p.message ?? turn.answer);
-      else if (p.type === "task_complete") turn.done = true;
+      else if (p.type === "item_completed" && p.item?.type === "UserMessage") {
+        // Only what was typed: attached files, images and skills are other kinds of parts.
+        if (Array.isArray(p.item.content)) turn.prompt ||= textOf(p.item.content.filter((part) => part?.type === "text"));
+      } else if (p.type === "task_complete") {
+        turn.done = true;
+        turn.answer = String(p.last_agent_message || turn.answer);
+      }
       else if (p.type === "token_count" && p.info?.last_token_usage) {
         const total = p.info.total_token_usage?.total_tokens ?? 0;
         if (total === 0 || total !== lastTotal) {
@@ -81,13 +120,16 @@ export function parseTranscript(text) {
           turn.cacheWriteTokens += usage.cacheWrite;
         }
         lastTotal = total;
-      } else if (/_end$/.test(p.type ?? "") && p.call_id) {
-        const tool = turn.tools.find((t) => t.callId === p.call_id);
+      } else if ((p.type === "item_completed" && p.item?.id) || (/_end$/.test(p.type ?? "") && p.call_id)) {
+        const result = stepResult(p, at);
+        // A command can end during a later turn than the one that started it.
+        const tool = stepOf(turns.find((t) => t.id === p.turn_id) ?? turn, result);
         if (tool) {
-          tool.endedAt = at;
-          if (typeof p.exit_code === "number" && p.exit_code !== 0) tool.error = `exit code ${p.exit_code}`;
-          else if (p.status === "failed" || p.status === "error") tool.error = String(p.status);
-          tool.output ??= p.aggregated_output ?? p.stdout;
+          tool.error ??= result.error;
+          if (tool.callId === result.id) {
+            tool.endedAt = at;
+            tool.output ??= result.output;
+          }
         }
       }
     } else if (line.type === "response_item") {
@@ -97,7 +139,13 @@ export function parseTranscript(text) {
         const tool = turn.tools.find((t) => t.callId === p.call_id);
         if (tool) {
           tool.output = typeof p.output === "string" ? p.output : JSON.stringify(p.output);
-          tool.endedAt ??= at;
+          tool.endedAt = Math.max(tool.endedAt ?? at, at);
+          const head = textOf(p.output).slice(0, 300);
+          const running = RUNNING.exec(head);
+          if (running) tool.running = `${running[1] ?? running[3]} ${running[2] ?? running[4]}`;
+          const exited = EXITED.exec(head);
+          const failedScript = (tool.name === "exec" || tool.name === "wait") && head.startsWith("Script failed\n");
+          startedBy(turn, tool).error ??= exited ? failure(Number(exited[1] ?? exited[2])) : failedScript ? "script failed" : undefined;
         }
       } else if (p.type === "message" && p.role === "assistant") {
         turn.answer ||= textOf(p.content);

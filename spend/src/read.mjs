@@ -117,6 +117,9 @@ export function parseCodex(text, file = "") {
       for (const call of out.slice(turnStart)) call.complete = true;
     } else if (line.type === "event_msg" && p.type === "user_message" && !turnLabel) {
       turnLabel = label(String(p.message ?? ""));
+    } else if (line.type === "event_msg" && p.type === "item_completed" && p.item?.type === "UserMessage" && !turnLabel) {
+      // Codex 0.150 and newer.
+      turnLabel = label(p.item.content);
     } else if (line.type === "event_msg" && p.type === "token_count" && p.info?.last_token_usage) {
       const total = p.info.total_token_usage?.total_tokens ?? 0;
       if (total !== 0 && total === lastTotal) continue; // the same reading logged twice

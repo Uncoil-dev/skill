@@ -84,6 +84,20 @@ test("codex: cached tokens are split out of input and a repeated reading is not 
   assert.deepEqual([calls[0].input, calls[0].cacheRead, calls[0].output, calls[0].turn], [400, 600, 50, "list files"]);
 });
 
+test("codex: the newest session files show what was asked and give the same steps as the plugin", async () => {
+  const { parseTranscript } = await import("../../codex/uncoil/src/parse.mjs");
+  const { turnSpans } = await import("../../codex/uncoil/src/send.mjs");
+  const text = readFileSync(new URL("../../codex/uncoil/test/fixtures/codex-0.179.jsonl", import.meta.url), "utf8");
+  const calls = parseCodex(text);
+  assert.deepEqual([...new Set(calls.map((c) => c.turn))].slice(0, 2), ["QUESTIONTEXT", "FIRSTQ"]);
+  const key = (span) => [span.spanId, span.createdAt, span.inputTokens, span.outputTokens, span.metadata.cacheReadTokens];
+  const session = parseTranscript(text);
+  const plugin = new Map(session.turns.map((turn) => turnSpans(session, turn, { tags: [], maxChars: 100 })[0]).map((span) => [span.spanId, key(span)]));
+  const mine = spansFor(calls, 0).map(key);
+  assert.ok(mine.length >= 2);
+  for (const span of mine) assert.deepEqual(span, plugin.get(span[0]));
+});
+
 test("codex: cache writes are split out of input, cost 25% more from GPT-5.6 on, and are not called a lapsed cache", () => {
   const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9, `${a} is not ${b}`);
   const reading = (t, total) => ({ timestamp: t, type: "event_msg", payload: { type: "token_count", info: { last_token_usage: { input_tokens: 100_000, cached_input_tokens: 60_000, cache_write_input_tokens: 30_000, output_tokens: 1000 }, total_token_usage: { total_tokens: total } } } });

@@ -64,6 +64,59 @@ test("sends only finished turns, and never sends a turn twice", async () => {
   assert.equal(calls.length, 3);
 });
 
+// A real session from Codex 0.179: one turn of scripted tool calls, then a steered one, a shell command typed by the person, an interrupted turn and a compaction.
+const newest = parseTranscript(readFileSync(join(import.meta.dirname, "fixtures", "codex-0.179.jsonl"), "utf8"));
+
+test("reads what the person asked from the newest session files, without attachments", () => {
+  assert.deepEqual(newest.turns.map((turn) => turn.prompt), ["QUESTIONTEXT", "FIRSTQ", "", "HANGQ", ""]);
+  assert.deepEqual(newest.turns.map((turn) => turn.done), [true, true, true, false, true]);
+  assert.equal(turnSpans(newest, newest.turns[0], { ...base, content: "redacted" })[0].input, "[hidden: 12 characters]");
+});
+
+test("marks the script whose command, file change or MCP call failed, also when it ended in a later turn", () => {
+  assert.deepEqual(newest.turns[0].tools.map((tool) => tool.error), ["exit code 3", undefined, "exit code 1", undefined, "script failed", "failed", undefined, "script failed", "script failed"]);
+  assert.deepEqual(newest.turns[1].tools.map((tool) => tool.error), ["exit code 4", undefined]);
+  assert.deepEqual(newest.turns[2].tools, [], "a command the person typed is not a step of the agent");
+  assert.deepEqual(newest.turns[3].tools.map((tool) => tool.error), ["exit code -1"], "only its own command, not the one left over from an earlier turn");
+  assert.ok(newest.turns[0].tools[0].endedAt > newest.turns[0].tools[0].startedAt);
+});
+
+test("hidden text stays hidden for the newest session files", () => {
+  const sent = JSON.stringify(newest.turns.flatMap((turn) => turnSpans(newest, turn, { ...base, content: "redacted" })));
+  for (const text of ["QUESTIONTEXT", "FIRSTQ", "STEERQ", "HANGQ", "all finished", "CMDTEXT", "OUTTEXT", "PATHNAME", "FILENAME", "SECRETORDER", "JSBOOM", "USERSHELL", "PICNAME", "MENTION", "/home/dev", "sleep", "exec_command"]) assert.ok(!sent.includes(text), text);
+  assert.ok(sent.includes("exit code 3"));
+});
+
+test("lines after a turn's end do not change it, so a step sent again keeps its start time", () => {
+  const lines = readFileSync(fixture, "utf8").split("\n").slice(0, 11);
+  const late = JSON.stringify({ timestamp: "2026-06-03T12:00:00.000Z", type: "event_msg", payload: { type: "thread_settings_applied" } });
+  const ended = (text) => parseTranscript(text).turns[0].endedAt;
+  assert.equal(ended([...lines, late].join("\n")), ended(lines.join("\n")));
+});
+
+test("reads exit codes from versions that log no result event, and never from the command's own output", () => {
+  const line = (type, payload) => JSON.stringify({ timestamp: "2026-06-03T10:00:00.000Z", type, payload });
+  const call = (id, name, input, output) => [line("response_item", { type: "function_call", name, call_id: id, arguments: JSON.stringify(input) }), line("response_item", { type: "function_call_output", call_id: id, output })];
+  const { turns } = parseTranscript([
+    line("event_msg", { type: "task_started", turn_id: "t" }),
+    ...call("a", "exec_command", {}, "Chunk ID: 1a\nWall time: 0.1 seconds\nProcess exited with code 3\nOriginal token count: 2\nOutput:\nx"),
+    ...call("b", "exec_command", {}, "Chunk ID: 1b\nWall time: 0.1 seconds\nProcess exited with code 0\nOutput:\nProcess exited with code 7\n"),
+    ...call("c", "exec_command", {}, "Chunk ID: 1c\nWall time: 0.3 seconds\nProcess running with session ID 42\nOutput:\n"),
+    ...call("d", "write_stdin", { session_id: 42 }, "Chunk ID: 1d\nWall time: 2.5 seconds\nProcess exited with code 5\nOutput:\n"),
+    ...call("e", "shell_command", {}, "Exit code: 2\nWall time: 0 seconds\nOutput:\n"),
+    ...call("f", "find_order", {}, "x"),
+    line("event_msg", { type: "mcp_tool_call_end", call_id: "f", result: { Ok: { isError: true } } }),
+  ].join("\n"));
+  assert.deepEqual(turns[0].tools.map((tool) => tool.error), ["exit code 3", undefined, "exit code 5", undefined, "exit code 2", "failed"], "a failure belongs to the step that started the command");
+});
+
+test("the answer is the last message of the turn", () => {
+  const line = (type, payload) => JSON.stringify({ timestamp: "2026-06-03T10:00:00.000Z", type, payload });
+  const says = (text) => line("response_item", { type: "message", role: "assistant", content: [{ type: "output_text", text }] });
+  const { turns } = parseTranscript([line("event_msg", { type: "task_started", turn_id: "t" }), says("Looking now."), says("Fixed."), line("event_msg", { type: "task_complete", turn_id: "t", last_agent_message: "Fixed." })].join("\n"));
+  assert.equal(turns[0].answer, "Fixed.");
+});
+
 test("a rejected turn is retried on the next run", async () => {
   const dir = mkdtempSync(join(tmpdir(), "uncoil-"));
   let status = 400;
