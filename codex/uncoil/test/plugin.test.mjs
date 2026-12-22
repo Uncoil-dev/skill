@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { loadConfig } from "../src/config.mjs";
 import { parseTranscript } from "../src/parse.mjs";
 import { scrub, turnSpans } from "../src/send.mjs";
+import { contentOf, rememberContent } from "../src/content.mjs";
 import { run, stateFile } from "../src/hook.mjs";
 import { sendAfterTurn } from "../src/background.mjs";
 
@@ -389,12 +390,13 @@ test("a process never sends a turn that is newer than its own, which may have ot
   const turn = (name) => event("task_started", { turn_id: name }) + event("user_message", { message: name }) + event("task_complete", { turn_id: name });
   writeFileSync(path, turn("older") + turn("newer"));
   const sent = [];
+  rememberContent(`${stateFile({ stateDir }, path)}.content`, "older", "full");
   await run({ transcript_path: path, turn_id: "older" }, { ...base, stateDir }, { fetchImpl: async (url, init) => ({ ok: true, status: 202, sent: sent.push(JSON.parse(init.body).input) }) });
   assert.deepEqual(sent, ["older", "older"]);
 });
 
-test("after a switch from full to hidden text nothing that is still unsent shows its text", async () => {
-  for (const change of ["file", "variable"]) {
+test("after a switch between full and hidden text nothing made or sent as hidden shows its text", async () => {
+  for (const [from, to, change] of [["full", "redacted", "file"], ["full", "redacted", "variable"], ["redacted", "full", "file"], ["redacted", "full", "variable"]]) {
     let open = false;
     let refused = 0;
     const sent = [];
@@ -419,7 +421,7 @@ test("after a switch from full to hidden text nothing that is still unsent shows
       const env = { ...process.env, HOME: home, USERPROFILE: home, UNCOIL_API_KEY: "k", UNCOIL_HOST: `http://127.0.0.1:${server.address().port}` };
       delete env.UNCOIL_CODEX_CONTENT;
       const turn = async (name, extra) => {
-        appendFileSync(path, event("task_started", { turn_id: name }) + event("user_message", { message: "PROMPTTEXT" }));
+        appendFileSync(path, event("task_started", { turn_id: name }) + event("user_message", { message: `PROMPT-${name}` }));
         await new Promise((resolve) => {
           const child = spawn(process.execPath, [join(import.meta.dirname, "..", "src", "hook.mjs")], { env: { ...env, ...extra }, stdio: ["pipe", "ignore", "ignore"] });
           child.on("exit", resolve);
@@ -427,17 +429,18 @@ test("after a switch from full to hidden text nothing that is still unsent shows
         });
         appendFileSync(path, event("task_complete", { turn_id: name }));
       };
-      if (change === "file") settings("full");
-      await turn("a", change === "variable" ? { UNCOIL_CODEX_CONTENT: "full" } : {});
+      if (change === "file") settings(from);
+      await turn("a", change === "variable" ? { UNCOIL_CODEX_CONTENT: from } : {});
       await until(() => refused > 0);
       assert.ok(refused > 0);
-      if (change === "file") settings("redacted");
-      await turn("b", change === "variable" ? { UNCOIL_CODEX_CONTENT: "redacted" } : {});
+      if (change === "file") settings(to);
+      await turn("b", change === "variable" ? { UNCOIL_CODEX_CONTENT: to } : {});
       await new Promise((resolve) => setTimeout(resolve, 1000));
       open = true;
       await until(() => sent.length >= 4);
       assert.equal(sent.length, 4);
-      assert.ok(!sent.join().includes("PROMPTTEXT"), change);
+      assert.ok(!sent.join().includes("PROMPT-a"), `${from} to ${to} by ${change}`);
+      assert.equal(sent.join().includes("PROMPT-b"), to === "full");
     } finally {
       server.close();
     }
@@ -473,4 +476,15 @@ test("a lock left behind never blocks a turn, also with a date in the future or 
     await sendAfterTurn({ transcript_path: path, turn_id: "t" }, () => ({ ...base, stateDir }), { fetchImpl: async () => ({ ok: true, status: 202, count: count++ }), staleMs: 300 });
     assert.equal(count, 2);
   }
+});
+
+test("a turn without a hook of its own shows its text only between two turns made with full text", () => {
+  const file = join(mkdtempSync(join(tmpdir(), "uncoil-")), "s.content");
+  const ids = ["a", "b", "c", "d", "e", "f"];
+  assert.equal(contentOf(file, ids, "full")("a"), "redacted", "nothing is remembered");
+  for (const [turnId, content] of [["b", "full"], ["d", "full"], ["f", "redacted"]]) rememberContent(file, turnId, content);
+  assert.deepEqual(ids.map(contentOf(file, ids, "full")), ["redacted", "full", "full", "full", "redacted", "redacted"]);
+  assert.deepEqual(ids.map(contentOf(file, ids, "redacted")), ids.map(() => "redacted"));
+  rememberContent(file, "b", "redacted");
+  assert.equal(contentOf(file, ids, "full")("b"), "redacted", "a turn that went on after a switch stays hidden");
 });

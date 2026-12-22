@@ -36,6 +36,8 @@ Environment variables, or `~/.config/opencode/uncoil.json`:
 | `content` | `UNCOIL_OPENCODE_CONTENT` | `redacted`; set `full` to also send prompts, answers, tool input and tool output |
 | `maxChars` | none | `20000` per prompt, answer or tool output |
 
+The plugin reads its settings when OpenCode starts, so restart OpenCode after you change one, such as `content`.
+
 Traces carry the `opencode` tag. Replies are sent when a session goes idle. The plugin remembers what it sent in `~/.config/opencode/uncoil-state.json`, so restarting does not send anything twice.
 
 ## What gets sent

@@ -71,6 +71,29 @@ test("a rejected turn is retried on the next run", async () => {
   assert.equal(count - before, 7);
 });
 
+test("a turn made with hidden text stays hidden when full text is turned on before it is sent, and the other way round", async () => {
+  const line = (uuid, extra) => `${JSON.stringify({ uuid, sessionId: "s", timestamp: "2026-12-01T10:00:00.000Z", ...extra })}\n`;
+  const turn = (name) => line(`${name}-u`, { type: "user", message: { role: "user", content: `PROMPT-${name}` } }) + line(`${name}-a`, { type: "assistant", message: { id: `m-${name}`, role: "assistant", model: "claude-sonnet-4-6", stop_reason: "end_turn", content: [{ type: "text", text: `ANSWER-${name}` }], usage: { input_tokens: 1, output_tokens: 1 } } });
+  for (const [from, to] of [["redacted", "full"], ["full", "redacted"], ["full", "full"]]) {
+    const stateDir = mkdtempSync(join(tmpdir(), "uncoil-"));
+    const path = join(stateDir, "s.jsonl");
+    const sent = [];
+    let status = 400;
+    const fetchImpl = async (url, init) => {
+      if (status === 202) sent.push(init.body);
+      return { ok: status === 202, status };
+    };
+    writeFileSync(path, turn("a"));
+    await run({ transcript_path: path, hook_event_name: "Stop" }, { ...base, stateDir, content: from }, { fetchImpl });
+    status = 202;
+    writeFileSync(path, turn("a") + turn("b"));
+    await run({ transcript_path: path, hook_event_name: "Stop" }, { ...base, stateDir, content: to }, { fetchImpl });
+    assert.equal(sent.length, 4);
+    assert.equal(/(PROMPT|ANSWER)-a/.test(sent.join()), from === "full" && to === "full", `${from} to ${to}`);
+    assert.equal(/(PROMPT|ANSWER)-b/.test(sent.join()), to === "full");
+  }
+});
+
 test("nothing is sent without a key or when turned off", async () => {
   const dir = mkdtempSync(join(tmpdir(), "uncoil-"));
   let count = 0;

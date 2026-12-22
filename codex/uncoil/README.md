@@ -77,7 +77,7 @@ The plugin sends the input tokens of each turn with the part read from the promp
 
 ## Data
 
-With `content` set to `full`, prompts, answers and tool inputs and outputs are sent to Uncoil. Uncoil removes obvious secrets and masks emails, phone numbers and card numbers, but do not trace sessions you do not want stored there. If Uncoil cannot be reached, one background process per session tries again every minute, until ten minutes after the newest turn. After that the unsent turns go with the next one. Turns that are still unsent go out with the newest settings.
+With `content` set to `full`, prompts, answers and tool inputs and outputs are sent to Uncoil. Uncoil removes obvious secrets and masks emails, phone numbers and card numbers, but do not trace sessions you do not want stored there. If Uncoil cannot be reached, one background process per session tries again every minute, until ten minutes after the newest turn. After that the unsent turns go with the next one. Turns that are still unsent go out with the newest settings, except that a turn made with hidden text stays hidden when you turn on full content later.
 
 ## Develop
 

@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadConfig } from "./config.mjs";
+import { contentOf, rememberContent } from "./content.mjs";
 import { parseTranscript, readAgents } from "./parse.mjs";
 import { agentCallSpans, agentToolSpans, id, postSpan, turnSpans } from "./send.mjs";
 
@@ -61,6 +62,8 @@ export async function run(input, config = loadConfig(), deps = {}) {
   if (last && (input.hook_event_name ?? "Stop") === "Stop") last.done = true;
 
   const file = stateFile(config, input.transcript_path);
+  const contentFile = `${file}.content`;
+  if (last?.done) rememberContent(contentFile, last.id, config.content);
   const state = readState(file);
   if (!existsSync(file)) state.turns = sentElsewhere(config.stateDir, session.turns.map((turn) => turn.id));
   const now = deps.now ?? Date.now;
@@ -68,10 +71,12 @@ export async function run(input, config = loadConfig(), deps = {}) {
   state.pausedUntil = 0;
   const deadline = now() + (deps.timeBudgetMs ?? TIME_BUDGET_MS);
 
+  const content = contentOf(contentFile, session.turns.map((turn) => turn.id), config.content);
+  const settings = (turn) => ({ ...config, content: content(turn.id) });
   const pending = [
-    ...session.turns.filter((turn) => turn.done).map((turn) => ({ id: turn.id, spans: () => turnSpans(session, turn, config) })),
-    ...session.agentCalls.filter((item) => item.complete && item.turn.done).map((item) => ({ id: item.id, spans: () => agentCallSpans(session, item, config) })),
-    ...session.agentTools.filter((item) => item.complete && item.turn.done).map((item) => ({ id: item.id, spans: () => agentToolSpans(session, item, config) })),
+    ...session.turns.filter((turn) => turn.done).map((turn) => ({ id: turn.id, spans: () => turnSpans(session, turn, settings(turn)) })),
+    ...session.agentCalls.filter((item) => item.complete && item.turn.done).map((item) => ({ id: item.id, spans: () => agentCallSpans(session, item, settings(item.turn)) })),
+    ...session.agentTools.filter((item) => item.complete && item.turn.done).map((item) => ({ id: item.id, spans: () => agentToolSpans(session, item, settings(item.turn)) })),
   ]
     .filter((item) => !state.turns.has(item.id))
     .map((item) => ({ id: item.id, spans: item.spans() }));
