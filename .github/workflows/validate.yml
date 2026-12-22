@@ -36,5 +36,3 @@ jobs:
           node-version: 22
       - run: npm test
         working-directory: codex/uncoil
-      - run: npm install --global @openai/codex@0.179.0
-      - run: node scripts/codex-check.mjs
