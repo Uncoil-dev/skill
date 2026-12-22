@@ -174,6 +174,7 @@ test("send gives every call the id and start time the tracing plugins give it", 
   assert.ok([...mine, ...codexSpans].every((span) => span.latencyMs >= 0), "Uncoil refuses a step without a duration");
   assert.deepEqual(models(codexSpans), models(codexSession.turns.filter((turn) => turn.done).flatMap((turn) => codexPlugin.turnSpans(codexSession, turn, config))));
   assert.equal(spansFor(parseCodex(codexText.split("\n").filter((line) => !line.includes("task_complete")).join("\n")), 0).length, 0, "an unfinished Codex turn waits");
+  assert.equal(spansFor(parseCodex(codexText.replaceAll("task_complete", "turn_aborted")), 0).length, codexSpans.length, "an interrupted Codex turn does not");
 });
 
 test("a subagent belongs to the prompt that started it, and calls copied into a forked session count once", () => {
