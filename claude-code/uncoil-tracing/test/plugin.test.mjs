@@ -312,7 +312,7 @@ function sessionOnDisk() {
       mkdirSync(to, { recursive: true });
       writeFileSync(join(to, "calls.jsonl.record"), jsonl(lines));
     },
-    stop: (name = "s1") => run({ transcript_path: path.replace("s1.jsonl", `${name}.jsonl`), hook_event_name: "Stop" }, config, { fetchImpl: async (url, init) => { sent.push(JSON.parse(init.body)); return { ok: true, status: 202 }; } }),
+    stop: (name = "s1", input = {}) => run({ transcript_path: path.replace("s1.jsonl", `${name}.jsonl`), hook_event_name: "Stop", ...input }, config, { fetchImpl: async (url, init) => { sent.push(JSON.parse(init.body)); return { ok: true, status: 202 }; } }),
     input: () => sent.reduce((sum, span) => sum + (span.inputTokens ?? 0), 0),
   };
 }
@@ -446,6 +446,40 @@ test("a last reply that Claude Code writes after the hook started is waited for,
   disk.main([...lines, reply, asks(10, "p2"), { ...says(11, "m3", usage(4000, 10)), message: { ...says(11, "m3", usage(4000, 10)).message, stop_reason: null } }]);
   await stop({ writeWaitMs: 0 });
   assert.equal(disk.input(), 7000, "older versions write no stop reason, so the text of the reply decides");
+});
+
+test("a reply cut off at the output limit is not the last one when Claude Code asks for the rest", async () => {
+  const disk = sessionOnDisk();
+  const cut = says(1, "m1", usage(1000, 10));
+  cut.message.stop_reason = "max_tokens";
+  const lines = [asks(0, "p1"), cut, asks(2, "resume", "Output token limit hit. Resume directly", { isMeta: true })];
+  disk.main(lines);
+  setTimeout(() => disk.main([...lines, says(3, "m2", usage(2000, 10))]), 120);
+  await disk.stop("s1", { last_assistant_message: "secret answer" });
+  assert.equal(disk.input(), 3000);
+});
+
+test("the hook does not wait for work that starts only after it, and that work is still sent later", async () => {
+  const timed = async (disk, input) => {
+    const start = Date.now();
+    await disk.stop("s1", input);
+    return Date.now() - start;
+  };
+  const named = { last_assistant_message: "secret answer" };
+  for (const [next, input] of [[asks(2, "feedback", "Stop hook feedback: go on", { isMeta: true }), named], [notice(2, "n1", "t0"), named], [asks(2, "feedback", "Stop hook feedback: go on", { isMeta: true }), {}]]) {
+    const disk = sessionOnDisk();
+    const lines = [asks(0, "p1"), says(1, "m1", usage(1000, 10)), next];
+    disk.main(lines);
+    assert.ok((await timed(disk, input)) < 1000);
+    assert.equal(disk.input(), 1000);
+    disk.main([...lines, says(3, "m2", usage(2000, 10))]);
+    await disk.stop("s1", input);
+    assert.equal(disk.input(), 3000);
+  }
+  const tool = sessionOnDisk();
+  tool.main([asks(0, "p1"), says(1, "m1", usage(1000, 10), [uses("t1", "StructuredOutput")]), returns(2, "t1")]);
+  assert.ok((await timed(tool, {})) < 1000, "a run that ends on a tool names no reply");
+  assert.equal(tool.input(), 1000);
 });
 
 test("a call made in fast mode is marked, next to its cache writes, and other calls are not", async () => {

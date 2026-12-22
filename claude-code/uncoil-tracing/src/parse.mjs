@@ -66,6 +66,8 @@ function tokensOf(usage) {
 function addLine(turn, line) {
   const at = ms(line.timestamp);
   if (at !== undefined) turn.endedAt = at;
+  // A tool result or Claude Code's own request to go on means another reply is coming.
+  if (line.type === "user" || line.type === "assistant") turn.waiting = line.type === "user";
 
   if (line.type === "assistant" && line.message?.model === "<synthetic>") {
     // Claude Code's own note, such as an API error. No model was called.

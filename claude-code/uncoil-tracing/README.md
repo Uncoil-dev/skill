@@ -51,11 +51,11 @@ Input tokens include cached tokens; the cache split is kept on each model call, 
 
 Subagents are part of the turn that started them. Their model calls and tool calls sit under the tool call that launched them, follow the same rules for hidden text, and count toward your plan's steps like any other, so sessions that use many subagents reach the monthly limit sooner. When starting a subagent fails, only "Agent returned an error" is sent, because that message can list your agent names. When a background subagent ends after its turn, the rest of its work is added to that turn after the next answer. Each model call is sent once, also when a session is resumed or forked.
 
-The calls Claude Code makes to summarize a conversation, when you type `/compact` or when it runs out of room, are counted in the turn that was open, or under the subagent whose work was summarized. Only their model, tokens and timing are sent, also with full content on: never the summary or what you typed after `/compact`. A summary goes out after the next answer. Older Claude Code versions do not record these calls, so they are missing there.
+The calls Claude Code makes to summarize a conversation, when you type `/compact` or when it runs out of room, are counted in the turn that was open, or under the subagent whose work was summarized. Only their model, tokens and timing are sent, also with full content on: never the summary. A summary goes out after the next answer. Older Claude Code versions do not record these calls, so they are missing there.
 
 Some calls are not in the files Claude Code writes, so they are missing: the one behind each web search, with its search fee, and small ones it makes on its own, such as naming the session.
 
-Plugin 0.4.2 and older often missed the last reply of a turn in the terminal, because Claude Code writes it just after the hook starts. `npx uncoil-spend --send` adds those from the session files that are still on your machine.
+Plugin 0.4.2 and older often missed the last reply of a turn in the terminal, because Claude Code writes it just after the hook starts. `npx uncoil-spend --send` adds those from the session files that are still on your machine, except replies Claude gave after another Stop hook sent it back to work.
 
 ## How it works
 

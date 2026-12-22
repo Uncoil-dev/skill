@@ -58,16 +58,23 @@ const DOWN_PAUSE_MS = 60_000;
 
 // In the terminal, Claude Code writes its last reply to the session about a tenth of a second after it starts the Stop hook.
 const WRITE_WAIT_MS = 2_000;
+// Without a reply in the hook input there may be none to wait for: an older version, an empty reply, or a turn that ended on a tool.
+const UNNAMED_WAIT_MS = 300;
 
 const words = (text) => text.replace(/\s+/g, " ").trim();
 
 /** Whether the turn's last reply is in the session file. Newer Claude Code versions name the reply's text in the hook input. */
 function hasLastReply(turn, reply) {
   const call = turn?.calls.at(-1);
-  if (!call) return false;
+  if (!call || turn.waiting) return false;
   if (call.stopReason && call.stopReason !== "tool_use") return true;
-  return call.toolIds.length === 0 && (!reply || words(reply).endsWith(words(call.text)));
+  if (call.toolIds.length) return false;
+  const [named, written] = [words(reply), words(call.text)];
+  return !named || (written !== "" && (named.endsWith(written) || written.endsWith(named)));
 }
+
+/** Another Stop hook or background work can already have asked Claude to go on. It does so only once every Stop hook has ended. */
+const notStarted = (turn) => Boolean(turn.follows) && turn.calls.length === 0;
 
 /** Sends every finished turn that has not been sent yet. Never throws. */
 export async function run(input, config = loadConfig(), deps = {}) {
@@ -78,14 +85,18 @@ export async function run(input, config = loadConfig(), deps = {}) {
   const now = deps.now ?? Date.now;
   const stopped = (input.hook_event_name ?? "Stop") === "Stop";
   const reply = typeof input.last_assistant_message === "string" ? input.last_assistant_message : "";
+  const deadline = now() + (deps.timeBudgetMs ?? TIME_BUDGET_MS);
   let session;
+  let answered;
   try {
     const read = () => parseTranscript(readFileSync(input.transcript_path, "utf8"), readAgents(input.transcript_path));
     const size = () => statSync(input.transcript_path).size;
     let readSize = size();
     session = read();
-    const waitUntil = now() + (deps.writeWaitMs ?? WRITE_WAIT_MS);
-    while (stopped && config.enabled && session.turns.length && !hasLastReply(session.turns.at(-1), reply) && now() < waitUntil) {
+    answered = session.turns.findLast((turn) => !notStarted(turn))?.id;
+    const isWritten = () => session.turns.some((turn, index) => (turn.id === answered || index === session.turns.length - 1) && hasLastReply(turn, reply));
+    const waitUntil = now() + (deps.writeWaitMs ?? (reply ? WRITE_WAIT_MS : UNNAMED_WAIT_MS));
+    while (stopped && config.enabled && answered && !isWritten() && now() < waitUntil) {
       await new Promise((resolve) => setTimeout(resolve, 50));
       if (size() === readSize) continue;
       readSize = size();
@@ -98,18 +109,17 @@ export async function run(input, config = loadConfig(), deps = {}) {
   // The Stop hook runs when Claude Code finishes answering, so the last turn is complete too. When its last reply never
   // showed up, the turn waits for a later one, because a turn is sent only once.
   const last = session.turns.at(-1);
-  if (last && stopped) last.done = !reply || hasLastReply(last, reply);
+  if (last && stopped) last.done = !notStarted(last) && (!reply || hasLastReply(last, reply));
 
   const file = stateFile(config, input.transcript_path);
   const contentFile = `${file}.content`;
   if (!existsSync(contentFile)) copyContent(contentFile, config.stateDir, session.turns.map((turn) => turn.id));
-  if (last && stopped) rememberContent(contentFile, last.id, config.enabled ? config.content : "off");
+  if (last && stopped) for (const turnId of new Set([answered, last.id])) rememberContent(contentFile, turnId, config.enabled ? config.content : "off");
   if (!config.enabled) return log("turned off");
   const state = readState(file);
   if (!existsSync(file)) state.turns = sentElsewhere(config.stateDir, session.turns.map((turn) => turn.id));
   if (state.pausedUntil > now()) return log("waiting after a rate limit or a lost connection; sending after a later turn");
   state.pausedUntil = 0;
-  const deadline = now() + (deps.timeBudgetMs ?? TIME_BUDGET_MS);
 
   const content = contentOf(contentFile, session.turns.map((turn) => turn.id), config.content);
   const settings = (turn) => ({ ...config, content: content(turn.id) });
