@@ -2,13 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import http from "node:http";
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../src/config.mjs";
 import { parseTranscript } from "../src/parse.mjs";
 import { scrub, turnSpans } from "../src/send.mjs";
-import { run } from "../src/hook.mjs";
+import { run, stateFile } from "../src/hook.mjs";
 import { sendAfterTurn } from "../src/background.mjs";
 
 const fixture = join(import.meta.dirname, "fixtures", "basic.jsonl");
@@ -351,4 +351,64 @@ test("the last turn is tried again after a rate limit, and not after Uncoil refu
   assert.equal(new Set(limited.stored).size, 2);
   assert.equal(limited.stored.length, 2, "nothing is lost and nothing is sent twice");
   assert.equal((await attempt({ ok: false, status: 400 })).count, 2);
+});
+
+test("one process per session keeps trying: a newer turn is left to it and still goes out once", async () => {
+  const stateDir = mkdtempSync(join(tmpdir(), "uncoil-"));
+  const path = join(stateDir, "s.jsonl");
+  const turn = (name) => event("task_started", { turn_id: name }) + event("task_complete", { turn_id: name });
+  const config = { ...base, stateDir };
+  const stored = [];
+  let refused = 0;
+  let open = false;
+  const fetchImpl = async (url, init) => {
+    if (!open) return { ok: false, status: 429, headers: new Headers({ "retry-after": "1" }), refused: refused++ };
+    stored.push(JSON.parse(init.body).spanId);
+    return { ok: true, status: 202 };
+  };
+  const timing = { fetchImpl, giveUpMs: 5000, beatMs: 50 };
+  writeFileSync(path, turn("t0"));
+  let holding = true;
+  const holder = sendAfterTurn({ transcript_path: path, turn_id: "t0" }, config, timing).then(() => (holding = false));
+  await until(() => refused > 0);
+  for (const name of ["t1", "t2", "t3"]) {
+    appendFileSync(path, turn(name));
+    await sendAfterTurn({ transcript_path: path, turn_id: name }, config, timing);
+    assert.ok(holding, "the newer one stops while the first keeps trying");
+  }
+  open = true;
+  await holder;
+  assert.equal(stored.length, 8);
+  assert.equal(new Set(stored).size, 8);
+});
+
+test("a turn left at the last moment is not forgotten", async () => {
+  const stateDir = mkdtempSync(join(tmpdir(), "uncoil-"));
+  const path = join(stateDir, "s.jsonl");
+  const stored = [];
+  const fetchImpl = async (url, init) => {
+    stored.push(JSON.parse(init.body).spanId);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    return { ok: true, status: 202 };
+  };
+  writeFileSync(path, "");
+  await Promise.all(Array.from({ length: 40 }, async (_, i) => {
+    await new Promise((resolve) => setTimeout(resolve, i * 23));
+    appendFileSync(path, event("task_started", { turn_id: `t${i}` }) + event("task_complete", { turn_id: `t${i}` }));
+    await sendAfterTurn({ transcript_path: path, turn_id: `t${i}` }, { ...base, stateDir }, { fetchImpl, beatMs: 10 });
+  }));
+  assert.equal(stored.length, 80);
+  assert.equal(new Set(stored).size, 80);
+});
+
+test("a lock left behind never blocks a turn, also with a date in the future or when it cannot be removed", async () => {
+  for (const leave of [(lock) => { writeFileSync(lock, "x"); utimesSync(lock, new Date(), new Date(Date.now() + 864e5)); }, (lock) => mkdirSync(lock)]) {
+    const stateDir = mkdtempSync(join(tmpdir(), "uncoil-"));
+    const path = join(stateDir, "s.jsonl");
+    writeFileSync(path, event("task_started", { turn_id: "t" }) + event("task_complete", { turn_id: "t" }));
+    leave(`${stateFile({ stateDir }, path)}.lock`);
+    let count = 0;
+    await sendAfterTurn({ transcript_path: path, turn_id: "t" }, { ...base, stateDir }, { fetchImpl: async () => ({ ok: true, status: 202, count: count++ }), staleMs: 300 });
+    assert.equal(count, 2);
+  }
 });

@@ -65,7 +65,7 @@ With newer models Codex runs its commands from a script, so a trace shows one `e
 
 ## When a turn is sent
 
-Codex marks a turn as finished only after its `Stop` hooks have run. The hook therefore starts a short background process and returns right away. That process waits for the end mark, sends the turn and stops. It gives up after ten minutes at most.
+Codex marks a turn as finished only after its `Stop` hooks have run. The hook therefore starts a short background process and returns right away. That process waits up to ten minutes for the end mark, sends the turn and stops.
 
 A turn you interrupt is sent after the next turn in the same session. If you interrupt the last one, it stays unsent, because Codex runs no hook for it.
 
@@ -77,7 +77,7 @@ The plugin sends the input tokens of each turn with the part read from the promp
 
 ## Data
 
-With `content` set to `full`, prompts, answers and tool inputs and outputs are sent to Uncoil. Uncoil removes obvious secrets and masks emails, phone numbers and card numbers, but do not trace sessions you do not want stored there. If Uncoil cannot be reached, the background process tries again every minute for ten minutes. After that the turn is sent with the next one.
+With `content` set to `full`, prompts, answers and tool inputs and outputs are sent to Uncoil. Uncoil removes obvious secrets and masks emails, phone numbers and card numbers, but do not trace sessions you do not want stored there. If Uncoil cannot be reached, one background process per session tries again every minute, until ten minutes after the newest turn. After that the unsent turns go with the next one.
 
 ## Develop
 
