@@ -51,7 +51,10 @@ function addLine(turn, line) {
   const at = ms(line.timestamp);
   if (at !== undefined) turn.endedAt = at;
 
-  if (line.type === "assistant" && line.message) {
+  if (line.type === "assistant" && line.message?.model === "<synthetic>") {
+    // Claude Code's own note, such as an API error. No model was called.
+    turn.answer = textOf(line.message.content) || turn.answer;
+  } else if (line.type === "assistant" && line.message) {
     const message = line.message;
     let call = turn.calls.find((c) => c.id === message.id);
     if (!call) {
@@ -102,13 +105,6 @@ function addLine(turn, line) {
 
 const hasAnswered = (turn) => turn.calls.at(-1)?.stopReason === "end_turn";
 
-/** A subagent's model call is complete once something follows it: its tools returned, another call started, or it ended the work. */
-function isComplete(work, call) {
-  if (call !== work.calls.at(-1)) return true;
-  const tools = work.tools.filter((tool) => tool.callId === call.id);
-  return tools.length ? tools.every((tool) => tool.returned) : Boolean(call.stopReason && call.stopReason !== "tool_use");
-}
-
 /** The files Claude Code writes next to a session for its subagents, including nested ones. */
 export function readAgents(transcriptPath) {
   const agents = [];
@@ -144,7 +140,8 @@ export function readAgents(transcriptPath) {
 /**
  * Reads a session and the files of its subagents, given as { id, meta, text }.
  * `turns` holds the main conversation. A turn with `follows` was not typed by the person and belongs to that earlier turn's run.
- * `agentCalls` holds each subagent model call once, with its tools and the turn that started the subagent.
+ * `agentCalls` holds each subagent model call once, with the turn that started the subagent, and `agentTools` the tools they used.
+ * The two are apart so a call still counts when Claude Code was killed while its tool ran.
  */
 export function parseTranscript(text, agents = []) {
   let sessionId;
@@ -197,13 +194,16 @@ export function parseTranscript(text, agents = []) {
   for (const t of turns) addStarters(t, t.tools);
 
   const agentCalls = [];
+  const agentTools = [];
   const addCalls = (work, owner, toolId, ended) => {
     work.calls.forEach((call, index) => {
       // A forked subagent's file repeats the model call that started it, so a message counts only where it is first seen.
       if (seen.has(call.id)) return;
       seen.add(call.id);
       const tools = work.tools.filter((tool) => tool.callId === call.id);
-      agentCalls.push({ id: `agent:${call.id}`, turn: owner, toolId, call, index, prompt: work.prompt, tools, complete: ended || isComplete(work, call) });
+      const over = ended || call !== work.calls.at(-1);
+      agentCalls.push({ id: `agent:${call.id}`, turn: owner, toolId, call, index, prompt: work.prompt, complete: over || Boolean(call.stopReason) });
+      for (const tool of tools) agentTools.push({ id: `agent:${tool.id}`, turn: owner, tool, complete: over || Boolean(tool.returned) });
       addStarters(owner, tools);
     });
   };
@@ -225,5 +225,5 @@ export function parseTranscript(text, agents = []) {
     const owner = starter?.turn ?? turns.findLast((t) => (t.startedAt ?? 0) <= (work.startedAt ?? 0)) ?? turns[0];
     if (owner) addCalls(work, owner, starter?.toolId, meta.finished === true);
   }
-  return { sessionId, turns, agentCalls };
+  return { sessionId, turns, agentCalls, agentTools };
 }

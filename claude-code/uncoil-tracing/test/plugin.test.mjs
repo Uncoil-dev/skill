@@ -275,6 +275,7 @@ function sessionOnDisk() {
   const config = { ...base, content: "redacted", stateDir: join(dir, "state") };
   return {
     sent,
+    path,
     config,
     main: (lines, name = "s1") => writeFileSync(join(dir, `${name}.jsonl`), jsonl(lines)),
     agent: (id, meta, lines, folder = "") => {
@@ -324,7 +325,8 @@ test("a background subagent that ends after its turn is counted in that turn's r
   disk.main(main);
   disk.agent("a1", { toolUseId: "t1" }, agent);
   await disk.stop();
-  assert.equal(disk.input(), 3000, "a call whose tool is still running waits");
+  assert.equal(disk.input(), 33000);
+  assert.ok(!disk.sent.some((span) => span.toolName === "Bash"), "a tool that is still running waits");
   disk.agent("a1", { toolUseId: "t1", finished: true }, [...agent, returns(5, "at1"), says(6, "am2", usage(40000, 10))]);
   disk.main([...main, asks(7, "p2"), says(8, "m3", usage(100, 10)), notice(9, "n1", "t1"), says(10, "m4", usage(500, 10))]);
   await disk.stop();
@@ -387,4 +389,75 @@ test("work after a stop hook sends Claude back is counted in the same run", asyn
   assert.equal(new Set(disk.sent.map((span) => span.runId)).size, 1);
   assert.equal(disk.sent.filter((span) => span.spanType === "run_end").length, 1);
   assert.ok(!JSON.stringify(disk.sent).includes("secret"));
+});
+
+test("a failed subagent call sends no agent names or API error text", async () => {
+  for (const name of ["Agent", "Task"]) {
+    const disk = sessionOnDisk();
+    const error = { is_error: true };
+    disk.main([asks(0, "p1"), says(1, "m1", usage(10, 10), [uses("t1", name), uses("t2", name)]), returns(2, "t1", "Agent type 'secret-x' not found. Available agents: secret-y", error), returns(3, "t2", "API Error: 400 secret detail", error), says(4, "m2", usage(10, 10))]);
+    await disk.stop();
+    assert.deepEqual(disk.sent.filter((span) => span.errorType).map((span) => span.errorMessage), [`${name} returned an error`, `${name} returned an error`]);
+    assert.ok(!JSON.stringify(disk.sent).includes("secret"));
+  }
+});
+
+test("a subagent killed while its tool ran still has its last model call counted, and an API error note is not a call", async () => {
+  const disk = sessionOnDisk();
+  const main = [asks(0, "p1"), says(1, "m1", usage(1000, 10), [uses("t1", "Agent")])];
+  const agent = [asks(2, "ap1"), says(3, "am1", usage(30000, 10), [uses("at1", "Bash")])];
+  const note = says(3.5, "note", usage(0, 0));
+  note.message.model = "<synthetic>";
+  disk.main([...main, asks(10, "p2"), says(11, "m2", usage(100, 10))]);
+  disk.agent("a1", { toolUseId: "t1" }, agent);
+  disk.agent("a2", { toolUseId: "t1" }, [asks(2, "bp1"), note]);
+  await disk.stop();
+  assert.equal(disk.input(), 31100);
+  assert.ok(!disk.sent.some((span) => span.toolName === "Bash" || span.modelId === "<synthetic>"));
+  disk.agent("a1", { toolUseId: "t1" }, [...agent, returns(12, "at1")]);
+  await disk.stop();
+  assert.equal(disk.sent.filter((span) => span.toolName === "Bash").length, 1, "its tool follows once it returns");
+  assert.equal(disk.input(), 31100);
+});
+
+test("when Uncoil is down the queue stops early and waits a minute, and one bad span does not hold up the rest", async () => {
+  const lines = [asks(0, "p1"), ...Array.from({ length: 40 }, (_, i) => says(i + 1, `m${i}`, usage(1, 1)))];
+  const attempt = async (answer) => {
+    const disk = sessionOnDisk();
+    disk.main(lines);
+    let clock = 1_000_000;
+    const spans = [];
+    const stop = () => run({ transcript_path: disk.path, hook_event_name: "Stop" }, disk.config, { now: () => clock, fetchImpl: async (url, init) => { spans.push(JSON.parse(init.body).spanId); return answer(spans); } });
+    await stop();
+    return { spans, stop, wait: (ms) => (clock += ms) };
+  };
+  for (const answer of [() => { throw new TypeError("fetch failed"); }, () => ({ ok: false, status: 503 })]) {
+    const down = await attempt(answer);
+    assert.equal(new Set(down.spans).size, 4);
+    assert.equal(down.spans.length, 12);
+    await down.stop();
+    assert.equal(down.spans.length, 12, "the next turn does not wait again");
+    down.wait(61_000);
+    await down.stop();
+    assert.equal(down.spans.length, 24);
+  }
+  const hangs = await attempt(() => { throw new DOMException("too slow", "TimeoutError"); });
+  assert.equal(hangs.spans.length, 4, "a server that does not answer is not retried");
+  let bad;
+  const oneBad = await attempt((spans) => ((bad ??= spans[0]), spans.at(-1) === bad ? { ok: false, status: 503 } : { ok: true, status: 202 }));
+  assert.equal(new Set(oneBad.spans).size, 41);
+
+  const stored = new Set();
+  const badOnes = new Set();
+  const fourBad = await attempt((spans) => {
+    const spanId = spans.at(-1);
+    if (badOnes.size < 4) badOnes.add(spanId);
+    if (badOnes.has(spanId)) return { ok: false, status: 500 };
+    stored.add(spanId);
+    return { ok: true, status: 202 };
+  });
+  assert.equal(stored.size, 0);
+  fourBad.wait(61_000);
+  await fourBad.stop();
+  assert.equal(stored.size, 37, "four spans that always fail do not hold up the rest");
 });

@@ -20,6 +20,8 @@ export function spansFor(calls, now = Date.now()) {
   const spans = [];
   const codex = new Map();
   for (const c of calls) {
+    // An older plugin stored this call under another id, so sending it would count it twice.
+    if (c.alreadySent) continue;
     // A call or Codex turn still being written would be stored with only part of its tokens.
     if (!c.complete && now - lastAt.get(c.turnId) < QUIET_MS) continue;
     const runId = id(c.sessionId, c.turnId ?? "none");

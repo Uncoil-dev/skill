@@ -2,21 +2,21 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from "node:path";
 import { loadConfig } from "./config.mjs";
 import { parseTranscript, readAgents } from "./parse.mjs";
-import { agentCallSpans, id, postSpan, turnSpans } from "./send.mjs";
+import { agentCallSpans, agentToolSpans, id, postSpan, turnSpans } from "./send.mjs";
 
 function stateFile(config, transcriptPath) {
   return join(config.stateDir, `${id(transcriptPath)}.json`);
 }
 
-/** Finished turns and subagent calls, spans already accepted from unfinished ones, and when a rate limit ends. */
+/** Finished turns and subagent calls, spans already accepted from unfinished ones, spans that got no answer, and when a rate limit ends. */
 function readState(file) {
   try {
     const raw = JSON.parse(readFileSync(file, "utf8"));
     // Older versions saved only the list of finished turns.
-    if (Array.isArray(raw)) return { turns: new Set(raw), spans: new Set(), pausedUntil: 0 };
-    return { turns: new Set(raw.turns ?? []), spans: new Set(raw.spans ?? []), pausedUntil: Number(raw.pausedUntil) || 0 };
+    if (Array.isArray(raw)) return { turns: new Set(raw), spans: new Set(), missed: new Set(), pausedUntil: 0 };
+    return { turns: new Set(raw.turns ?? []), spans: new Set(raw.spans ?? []), missed: new Set(raw.missed ?? []), pausedUntil: Number(raw.pausedUntil) || 0 };
   } catch {
-    return { turns: new Set(), spans: new Set(), pausedUntil: 0 };
+    return { turns: new Set(), spans: new Set(), missed: new Set(), pausedUntil: 0 };
   }
 }
 
@@ -39,6 +39,8 @@ function sentElsewhere(stateDir, ids) {
 const IN_FLIGHT = 4;
 // Hooks are stopped after 30 seconds, so sending stops in time to save what got through.
 const TIME_BUDGET_MS = 20_000;
+// After Uncoil could not be reached, turns are left for later this long instead of making the person wait each time.
+const DOWN_PAUSE_MS = 60_000;
 
 /** Sends every finished turn that has not been sent yet. Never throws. */
 export async function run(input, config = loadConfig(), deps = {}) {
@@ -62,27 +64,44 @@ export async function run(input, config = loadConfig(), deps = {}) {
   const state = readState(file);
   if (!existsSync(file)) state.turns = sentElsewhere(config.stateDir, session.turns.map((turn) => turn.id));
   const now = deps.now ?? Date.now;
-  if (state.pausedUntil > now()) return log("Uncoil asked to wait after a rate limit; sending after the next turn");
+  if (state.pausedUntil > now()) return log("waiting after a rate limit or a lost connection; sending after a later turn");
   state.pausedUntil = 0;
   const deadline = now() + (deps.timeBudgetMs ?? TIME_BUDGET_MS);
 
   const pending = [
     ...session.turns.filter((turn) => turn.done).map((turn) => ({ id: turn.id, spans: () => turnSpans(session, turn, config) })),
     ...session.agentCalls.filter((item) => item.complete && item.turn.done).map((item) => ({ id: item.id, spans: () => agentCallSpans(session, item, config) })),
+    ...session.agentTools.filter((item) => item.complete && item.turn.done).map((item) => ({ id: item.id, spans: () => agentToolSpans(session, item, config) })),
   ]
     .filter((item) => !state.turns.has(item.id))
     .map((item) => ({ id: item.id, spans: item.spans() }));
 
   const queue = pending.flatMap((item) => item.spans).filter((span) => !state.spans.has(span.spanId));
+  // Spans that got no answer before go last, so a few that Uncoil cannot store never hold up the rest.
+  queue.sort((a, b) => state.missed.has(a.spanId) - state.missed.has(b.spanId));
+  let reached = false;
+  // A worker stops at a span that got no usable answer. One bad span leaves the others sending, a server that is down stops all.
+  let misses = 0;
   const worker = async () => {
-    while (queue.length && !state.pausedUntil && now() < deadline) {
+    while (queue.length && !state.pausedUntil && misses < IN_FLIGHT && now() < deadline) {
       const span = queue.shift();
       const result = await postSpan(config, span, deps);
-      if (result === "sent") state.spans.add(span.spanId);
-      else if (result?.retryAfter) state.pausedUntil = now() + result.retryAfter * 1000;
+      if (result === "sent") {
+        state.spans.add(span.spanId);
+        state.missed.delete(span.spanId);
+        reached = true;
+      } else if (result === "timeout") {
+        state.missed.add(span.spanId);
+        misses = IN_FLIGHT;
+      } else if (result === "unreachable") {
+        state.missed.add(span.spanId);
+        misses++;
+        return;
+      } else if (result?.retryAfter) state.pausedUntil = now() + result.retryAfter * 1000;
     }
   };
   await Promise.all(Array.from({ length: IN_FLIGHT }, worker));
+  if (misses >= IN_FLIGHT || (misses && !reached)) state.pausedUntil ||= now() + DOWN_PAUSE_MS;
 
   for (const item of pending) {
     if (item.spans.every((span) => state.spans.has(span.spanId))) {
@@ -95,7 +114,7 @@ export async function run(input, config = loadConfig(), deps = {}) {
 
   try {
     mkdirSync(config.stateDir, { recursive: true });
-    writeFileSync(file, JSON.stringify({ turns: [...state.turns], spans: [...state.spans], pausedUntil: state.pausedUntil }));
+    writeFileSync(file, JSON.stringify({ turns: [...state.turns], spans: [...state.spans], missed: [...state.missed], pausedUntil: state.pausedUntil }));
   } catch (error) {
     log("cannot save state:", error.message);
   }

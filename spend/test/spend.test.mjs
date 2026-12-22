@@ -174,6 +174,25 @@ test("a subagent belongs to the prompt that started it, and calls copied into a 
   assert.deepEqual(calls.map((c) => [c.callId, c.agent, c.turn]), [["m1", false, "Fix it"], ["am1", true, "Fix it"]]);
 });
 
+test("send leaves out what an older plugin stored under another id: a reply to a finish notice and a fork's copied history", () => {
+  const home = mkdtempSync(join(tmpdir(), "spend-"));
+  const dir = join(home, ".claude", "projects", "shop");
+  const state = join(home, ".claude", "uncoil-state");
+  mkdirSync(dir, { recursive: true });
+  mkdirSync(state, { recursive: true });
+  const first = [prompt("2026-12-01T10:00:00Z", "p1", "Go"), asst("2026-12-01T10:00:01Z", "m1", { input_tokens: 10, output_tokens: 5 })];
+  const notice = { ...prompt("2026-12-01T10:01:00Z", "n1", "<task-notification>"), origin: { kind: "task-notification" } };
+  writeFileSync(join(dir, "s1.jsonl"), jl(...first, notice, asst("2026-12-01T10:01:01Z", "m2", { input_tokens: 20, output_tokens: 5 })));
+  const copied = first.map((line) => ({ ...line, sessionId: "s3", uuid: line.uuid.replace("p1", "q1"), ...(line.message.id ? { requestSessionId: "s0", message: { ...line.message, id: "m3" } } : {}) }));
+  writeFileSync(join(dir, "s3.jsonl"), jl(...copied));
+  const sends = () => spansFor(readAll({ home, tool: "claude" })).map((span) => span.inputTokens).sort();
+  assert.deepEqual(sends(), [10, 10, 20]);
+  writeFileSync(join(state, `${"a".repeat(32)}.json`), JSON.stringify({ turns: ["p1", "n1"], spans: [] }));
+  writeFileSync(join(state, `${"b".repeat(32)}.json`), JSON.stringify(["q1"]));
+  assert.deepEqual(sends(), [10], "only the call whose id did not change");
+  assert.equal(readAll({ home, tool: "claude" }).length, 3, "the report still counts them");
+});
+
 test("bad options give a clear message", () => {
   assert.throws(() => parseArgs(["--tool", "vim"]), /--tool/);
   assert.throws(() => parseArgs(["--nope"]), /Unknown option/);
