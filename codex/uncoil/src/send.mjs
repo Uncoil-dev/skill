@@ -62,10 +62,12 @@ const sleep = (time) => new Promise((resolve) => setTimeout(resolve, time));
 /**
  * Posts one span. Retries server errors and network failures, but never a rate limit:
  * it returns { retryAfter } then, so the caller stops sending until Uncoil is ready again.
- * Returns "sent" when Uncoil accepted the span and "failed" when it did not.
+ * Returns "sent" when Uncoil accepted the span, "failed" when it refused it, "unreachable" when every try hit a server
+ * error or no connection, and "timeout" when Uncoil did not answer. A timeout is not retried, because the person is waiting.
  */
 export async function postSpan(config, span, { fetchImpl = fetch, retries = 2 } = {}) {
   for (let attempt = 0; attempt <= retries; attempt++) {
+    if (attempt) await sleep(300 * attempt);
     try {
       const response = await fetchImpl(`${config.host}/api/ingest`, {
         method: "POST",
@@ -79,12 +81,12 @@ export async function postSpan(config, span, { fetchImpl = fetch, retries = 2 } 
         return { retryAfter: Number.isFinite(seconds) && seconds > 0 ? seconds : 60 };
       }
       if (response.status < 500) return "failed";
-    } catch {
+    } catch (error) {
+      if (error?.name === "TimeoutError") return "timeout";
       // network error: try again
     }
-    await sleep(300 * (attempt + 1));
   }
-  return "failed";
+  return "unreachable";
 }
 
 /** Spans for one finished turn. Every span of a turn shares one run id. */
@@ -107,7 +109,8 @@ export function turnSpans(session, turn, config) {
       output: answer || "(no text answer)",
       inputTokens: turn.inputTokens,
       outputTokens: turn.outputTokens,
-      metadata: { source: "codex", provider: session.provider },
+      // Both are part of inputTokens. Uncoil prices them at the model's cache rates.
+      metadata: { source: "codex", provider: session.provider, cacheReadTokens: turn.cacheReadTokens, cacheWriteTokens: turn.cacheWriteTokens },
     },
   ];
   turn.tools.forEach((tool, index) => {
