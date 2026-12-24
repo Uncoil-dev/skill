@@ -19,11 +19,11 @@ Take names and options from the `typescript` or `python` page and the `provider-
 Tell the user which package you add before you add it. Both are published by Uncoil, with install steps at `https://www.uncoil.dev/docs/quickstart`.
 
 - TypeScript/JavaScript: `@uncoil.dev/sdk` with the project's own package manager. Node.js is required.
-- Python: `uncoil-sdk` with the project's own tool (pip, uv, poetry). For providers add extras, for example `uncoil-sdk[openai,anthropic,langgraph]`.
+- Python: `uncoil-sdk` with the project's own package manager. For providers add extras, for example `uncoil-sdk[openai,anthropic,langgraph]`.
 
 ## 3. Sign in
 
-Run `npx --no-install uncoil login` (Python: `uncoil login`). It uses the SDK you just installed in the project and downloads nothing. It prints a web address and a short code; show both to the user and wait for the command to finish. The user signs in, picks or creates a project, and the command saves `UNCOIL_API_KEY` and `UNCOIL_PROJECT_ID` to `.env.local`.
+Run `node_modules/.bin/uncoil login` (Python: `uncoil login`). That is the command of the SDK you just installed in the project, so nothing is downloaded. If the project keeps its packages somewhere else, run `uncoil` the way the project runs its other tools. It prints a web address and a short code; show both to the user and wait for the command to finish. The user signs in, picks or creates a project, and the command saves `UNCOIL_API_KEY` and `UNCOIL_PROJECT_ID` to `.env.local`.
 
 - Never ask the user to paste a key. Never invent or hard-code one.
 - Use `--no-browser` when no browser is available.
@@ -56,8 +56,8 @@ Rules:
 ## 5. Verify
 
 1. Run the agent once for real, on a task that uses a tool. Ask first if that could send a message, spend money or change live data.
-2. Run `npx --no-install uncoil doctor` (Python: `uncoil doctor`). It checks the key, region and network and sends one test trace. If a line fails, fix the cause and run it again. If it says the key and project do not match, repeat step 3 in this folder. The test trace is not the user's agent, so a pass is not the finish.
-3. Run `npx --no-install uncoil runs --since 30m --json` (Python: `uncoil runs --since 30m --json`). Setup is done only when the run you just made is there as one run and its `spanCount` covers its model and tool calls.
+2. Run `node_modules/.bin/uncoil doctor` (Python: `uncoil doctor`). It checks the key, region and network and sends one test trace. If a line fails, fix the cause and run it again. If it says the key and project do not match, repeat step 3 in this folder. The test trace is not the user's agent, so a pass is not the finish.
+3. Run `node_modules/.bin/uncoil runs --since 30m --json` (Python: `uncoil runs --since 30m --json`). Setup is done only when the run you just made is there as one run and its `spanCount` covers its model and tool calls.
 
 If the run is missing, split into several runs, or has no tool steps, go back to section 4. If it still does not show after a minute, use the `debug-uncoil-traces` skill.
 

@@ -11,8 +11,8 @@ Uncoil records every model call and tool call of an AI agent as one trace, with 
 ## Rules for all Uncoil work
 
 1. **Read current docs before writing code.** SDKs change. Look up names and options on the page for the task (see "Find documentation") instead of working from memory.
-2. **Use the real package names.** npm `@uncoil.dev/sdk`, PyPI `uncoil-sdk`. Do not use any other name. Python code says `import uncoil`, but `pip install uncoil` installs an unrelated tool by another author.
-3. **Keys stay on the server.** The key is `UNCOIL_API_KEY`, set where the agent runs. Never put it in browser code, never print it, never ask the user to paste it into chat. The user signs in with `npx --no-install uncoil login` once the SDK is a dependency of the project, and the command writes it to `.env.local`.
+2. **Use the real package names.** JavaScript and TypeScript: `@uncoil.dev/sdk`. Python: `uncoil-sdk`, which the code imports as `uncoil`. The Python package that is itself called `uncoil` is an unrelated tool by another author, so do not install that one.
+3. **Keys stay on the server.** The key is `UNCOIL_API_KEY`, set where the agent runs. Never put it in browser code, never print it, never ask the user to paste it into chat. The user signs in with `node_modules/.bin/uncoil login` once the SDK is a dependency of the project, and the command writes it to `.env.local`.
 4. **A key belongs to one region**, and only the EU is open today. If the region and the key disagree, the client refuses to start.
 5. **Cost is never guessed.** Provider wrappers store token usage and leave cost at zero until the code supplies a rate card (`calculateCost` / `calculate_cost`). Never invent prices.
 6. **Record each call once.** A wrapped provider client plus framework callbacks, or a wrapper plus a manual `llmCall`, records the call twice.

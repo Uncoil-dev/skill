@@ -2,7 +2,7 @@
 
 Attach quality signals to the run that produced an answer. They show on the trace and can be filtered.
 
-Needs: the run id, and a client created with the project id (`UNCOIL_PROJECT_ID` is written by `npx --no-install uncoil login`). Without a project id nothing is sent.
+Needs: the run id, and a client created with the project id (`UNCOIL_PROJECT_ID` is written by `node_modules/.bin/uncoil login`). Without a project id nothing is sent.
 
 ## Steps
 

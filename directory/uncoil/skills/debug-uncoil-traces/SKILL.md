@@ -14,7 +14,7 @@ The `troubleshooting` page (with `read_doc` from the `uncoil-docs` server) lists
 
 ## 1. Run the doctor
 
-`npx --no-install uncoil doctor` (Python: `uncoil-doctor`). Add `--no-send` to skip the test trace. It checks the key, region, host and network, and names the project the key belongs to. Exit code 1 means a check failed; fix that before anything else. Run it from the folder where the agent runs, because each folder has its own key.
+`node_modules/.bin/uncoil doctor` (Python: `uncoil-doctor`). Add `--no-send` to skip the test trace. It checks the key, region, host and network, and names the project the key belongs to. Exit code 1 means a check failed; fix that before anything else. Run it from the folder where the agent runs, because each folder has its own key.
 
 ## 2. Match the symptom
 

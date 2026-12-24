@@ -24,7 +24,7 @@ Uncoil runs both servers. The run server answers with runs from the project the 
 
 Only when you ask for it, and with Claude's usual permission questions:
 
-- The setup skill adds Uncoil's own package to your project: `@uncoil.dev/sdk` from npm or `uncoil-sdk` from PyPI. Install steps: https://www.uncoil.dev/docs/quickstart
+- The setup skill adds Uncoil's own package to your project: [`@uncoil.dev/sdk`](https://www.npmjs.com/package/@uncoil.dev/sdk) for JavaScript or [`uncoil-sdk`](https://pypi.org/project/uncoil-sdk/) for Python. Install steps: https://www.uncoil.dev/docs/quickstart
 - It then runs that installed package to sign you in through your browser, to test the connection (this sends one test run) and to list your newest runs. Signing in saves a project key in `.env.local` in your project.
 - From then on **the agent you build** sends its runs to your Uncoil project, at `eu.cloud.uncoil.dev` for a project in the EU: model and tool calls, with their inputs and outputs, tokens, timing and errors. Uncoil removes some common kinds of secrets, not all of them, and cuts long text. Set `captureInput: false` and `captureOutput: false` (Python: `capture_input=False`, `capture_output=False`) on a step to leave its text out.
 - The migration skill can send old runs from another tool to your Uncoil project, after asking you.
