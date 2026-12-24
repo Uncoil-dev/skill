@@ -19,7 +19,7 @@ To see what Codex or OpenCode did in a session, use the plugins in this reposito
 ## Rules for all Uncoil work
 
 1. **Read current docs before writing code.** SDKs change. Fetch the page for the task (see "Find documentation") instead of working from memory.
-2. **Use the real package names.** npm `@uncoil.dev/sdk`, PyPI `uncoil-sdk`. Do not use any other name.
+2. **Use the real package names.** npm `@uncoil.dev/sdk`, PyPI `uncoil-sdk`. Do not use any other name. Python code says `import uncoil`, but `pip install uncoil` installs an unrelated tool by another author.
 3. **Keys stay on the server.** The key is `UNCOIL_API_KEY`, set where the agent runs. Never put it in browser code, never print it, never ask the user to paste it into chat. Use `npx @uncoil.dev/sdk login`, which writes it to `.env.local`.
 4. **A key belongs to one region** (EU or US). If the region and the key disagree, the client refuses to start.
 5. **Cost is never guessed.** Provider wrappers store token usage and leave cost at zero until the code supplies a rate card (`calculateCost` / `calculate_cost`). Never invent prices.
