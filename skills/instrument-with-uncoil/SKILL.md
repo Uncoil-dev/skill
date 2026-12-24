@@ -6,6 +6,7 @@ allowed-tools:
   - WebFetch(domain:www.uncoil.dev)
   - Bash(npx @uncoil.dev/sdk login *)
   - Bash(npx @uncoil.dev/sdk doctor *)
+  - Bash(npx @uncoil.dev/sdk runs *)
 ---
 
 # Instrument a project with Uncoil
@@ -28,18 +29,21 @@ Fetch the current guide before writing code: `https://www.uncoil.dev/docs/typesc
 Run `npx @uncoil.dev/sdk login`. It prints a web address and a short code; show both to the user and wait for the command to finish. The user signs in, picks or creates a project, and the command saves `UNCOIL_API_KEY` and `UNCOIL_PROJECT_ID` to `.env.local`.
 
 - Never ask the user to paste a key. Never invent or hard-code one.
-- Use `--no-browser` when no browser is available and `--region us` for US data storage.
+- Use `--no-browser` when no browser is available.
 - Check that `.env.local` is in `.gitignore`. Do not print or commit it.
 - Plain Node does not read `.env.local` by itself: use `node --env-file=.env.local <file>`. Python needs python-dotenv or exported variables.
 
 ## 4. Add tracing, with the smallest change that works
 
+One agent run must become one run with its tool calls. `init()` alone records each model call as its own run, and it does not see the Vercel AI SDK.
+
 | Situation | Change |
 | --- | --- |
-| TypeScript with `openai` or `@anthropic-ai/sdk` | Call `init()` once at startup, before the first model call. |
-| Vercel AI SDK | Wrap the model with `uncoilMiddleware()`. |
-| LangChain / LangGraph | Pass `callbacks: [new UncoilLangGraphHandler()]` (TypeScript) or `uncoil.langgraph_callback()` (Python). |
-| Python with OpenAI or Anthropic | `uncoil.wrap_openai(client)` / `uncoil.wrap_anthropic(client)`. |
+| TypeScript, own loop with `openai` or `@anthropic-ai/sdk` | `await init().ready` once at startup, `traceAgent(fn, { name })` around the agent function, `span(name, fn, { type: "tool" })` around each tool call. |
+| Python, own loop with OpenAI or Anthropic | `uncoil.init()` once at startup, `@uncoil.trace_agent(name=...)` on the agent function, `with uncoil.span(name, type="tool"):` around each tool call. |
+| Vercel AI SDK | `uncoilMiddleware()` on the model, `traceTools(tools)` on the tools, `traceAgent` around the agent function. |
+| LangChain / LangGraph | TypeScript: `callbacks: [new UncoilLangGraphHandler()]`, without `init()`. Python: `uncoil.init()`. |
+| OpenAI Agents SDK | TypeScript: `addTraceProcessor(new UncoilTracingProcessor())`, without `init()`. Python: `add_trace_processor(uncoil.openai_agents_processor())`, without `uncoil.init()`. |
 | Anything else | Wrap the run entry point with `traceAgent` / `@trace_agent`, and record steps with `span` / `observe`. |
 
 Rules:
@@ -53,6 +57,10 @@ Rules:
 
 ## 5. Verify
 
-Run `npx @uncoil.dev/sdk doctor` (Python projects can use `uncoil-doctor`). It checks the key, region and network and sends one test trace. If it fails, read the message, fix the cause and run it again. If it says the key and project do not match, repeat step 3 in this folder.
+1. Run the agent once for real, on a task that uses a tool. Ask first if that could send a message, spend money or change live data.
+2. Run `npx @uncoil.dev/sdk doctor` (Python: `uncoil doctor`). It checks the key, region and network and sends one test trace. If a line fails, fix the cause and run it again. If it says the key and project do not match, repeat step 3 in this folder. The test trace is not the user's agent, so a pass is not the finish.
+3. Run `npx @uncoil.dev/sdk runs --since 30m --json` (Python: `uncoil runs --since 30m --json`). Setup is done only when the run you just made is there as one run and its `spanCount` covers its model and tool calls.
 
-Then run the agent once for real and tell the user: which files changed, the project name doctor printed, and where to look: the project's Tracing page in the dashboard (`https://eu.cloud.uncoil.dev/dashboard` for EU, the US host for US). If nothing shows after a minute, use the `debug-uncoil-traces` skill.
+If the run is missing, split into several runs, or has no tool steps, go back to section 4. If it still does not show after a minute, use the `debug-uncoil-traces` skill.
+
+Then tell the user which files changed, the name of the run you found, and where to look: the project's Tracing page in the dashboard (`https://eu.cloud.uncoil.dev/dashboard`). If the run was not found, say plainly that setup is not finished and why.

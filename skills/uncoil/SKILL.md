@@ -21,7 +21,7 @@ To see what Codex or OpenCode did in a session, use the plugins in this reposito
 1. **Read current docs before writing code.** SDKs change. Fetch the page for the task (see "Find documentation") instead of working from memory.
 2. **Use the real package names.** npm `@uncoil.dev/sdk`, PyPI `uncoil-sdk`. Do not use any other name. Python code says `import uncoil`, but `pip install uncoil` installs an unrelated tool by another author.
 3. **Keys stay on the server.** The key is `UNCOIL_API_KEY`, set where the agent runs. Never put it in browser code, never print it, never ask the user to paste it into chat. Use `npx @uncoil.dev/sdk login`, which writes it to `.env.local`.
-4. **A key belongs to one region** (EU or US). If the region and the key disagree, the client refuses to start.
+4. **A key belongs to one region**, and only the EU is open today. If the region and the key disagree, the client refuses to start.
 5. **Cost is never guessed.** Provider wrappers store token usage and leave cost at zero until the code supplies a rate card (`calculateCost` / `calculate_cost`). Never invent prices.
 6. **Record each call once.** A wrapped provider client plus framework callbacks, or a wrapper plus a manual `llmCall`, records the call twice.
 7. **Tracing must never break the agent.** The SDKs swallow delivery errors. Do not add code that makes the agent wait on or fail because of telemetry.
@@ -50,7 +50,7 @@ Useful pages: `quickstart`, `typescript`, `python`, `provider-integrations`, `tr
 
 ## Reading traces
 
-Today the trace viewer in the dashboard (`https://eu.cloud.uncoil.dev/dashboard` or the US equivalent) is where traces are read. Project keys send data in; they do not read data back. When the user needs to inspect a run, tell them which dashboard view to open and what to look for, using [trace-anatomy](https://www.uncoil.dev/docs/trace-anatomy). Do not invent API calls for reading traces.
+Today the trace viewer in the dashboard (`https://eu.cloud.uncoil.dev/dashboard`) is where traces are read. Project keys send data in; they do not read data back. When the user needs to inspect a run, tell them which dashboard view to open and what to look for, using [trace-anatomy](https://www.uncoil.dev/docs/trace-anatomy). Do not invent API calls for reading traces.
 
 ## Feedback
 
