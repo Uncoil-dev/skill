@@ -1,9 +1,9 @@
 import { constants, generateKeyPairSync, privateDecrypt } from "node:crypto";
 import { spawn } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { loadConfig } from "./config.mjs";
 
 const pendingFile = (home) => join(home, ".claude", "uncoil-state", "connect.json");
@@ -87,7 +87,7 @@ function spawnPoller() {
   } catch { /* the next session starts it again */ }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   if (process.argv.includes("--poll")) {
     await finishConnect().catch(() => {});
   } else {

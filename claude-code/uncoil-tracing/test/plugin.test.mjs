@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../src/config.mjs";
@@ -53,6 +55,29 @@ test("on Stop it sends every finished turn once, including the last one", async 
   assert.equal(calls[0].auth, "Bearer uncoil_sk_live_x");
   await run({ transcript_path: fixture, hook_event_name: "Stop" }, config, { fetchImpl });
   assert.equal(calls.length, 7);
+});
+
+test("both hooks run when ~/.claude is a link to another folder", async () => {
+  const home = mkdtempSync(join(tmpdir(), "uncoil-"));
+  symlinkSync(join(import.meta.dirname, ".."), join(home, "linked"), "junction");
+  const asked = [];
+  const server = createServer((request, response) => {
+    asked.push(request.url);
+    response.writeHead(400).end("{}");
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  server.unref();
+  const { UNCOIL_API_KEY, UNCOIL_CLAUDE_CODE_ENABLED, ...rest } = process.env;
+  const start = (script, env, input) =>
+    new Promise((resolve) => {
+      const child = spawn(process.execPath, [join(home, "linked", "src", script)], { cwd: home, env: { ...rest, HOME: home, USERPROFILE: home, UNCOIL_HOST: `http://127.0.0.1:${server.address().port}`, ...env }, stdio: ["pipe", "ignore", "ignore"] });
+      child.on("close", resolve);
+      child.stdin.end(JSON.stringify({ cwd: home, ...input }));
+    });
+  await start("connect.mjs", {}, {});
+  assert.deepEqual(asked, ["/api/cli/login/start"]);
+  await start("hook.mjs", { UNCOIL_API_KEY: "k" }, { transcript_path: fixture, hook_event_name: "Stop" });
+  assert.ok(asked.includes("/api/ingest"));
 });
 
 test("a rejected turn is retried on the next run", async () => {
