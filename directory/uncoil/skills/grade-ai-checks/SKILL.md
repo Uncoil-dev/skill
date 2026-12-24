@@ -8,11 +8,11 @@ description: >-
 
 You do the grading. Uncoil calls no model for these grades, so they cost the person nothing on Uncoil and do not use the project's daily AI checks.
 
-Read `https://www.uncoil.dev/docs/evaluation.md` if anything below is unclear.
+The `evaluation` page (with `read_doc` from the `uncoil-docs` server) explains the terms below.
 
 ## Steps
 
-1. Check the `uncoil-traces` MCP tools are connected. If `list_ai_checks` is missing, follow `https://www.uncoil.dev/connect.md` first, then continue.
+1. Check the `uncoil-traces` MCP tools are connected. If `list_ai_checks` is missing, tell the user to open `/plugin` in Claude Code, choose this plugin, configure its Uncoil project key and start a new session. Then stop.
 2. Call `list_ai_checks`. If there are none, tell the person to add one under Evaluation in the Uncoil dashboard and stop.
 3. Call `list_runs` (default 20 newest, or the number the person asked for). Read each run with `get_run`, and `get_span` for the steps a rubric needs, such as the final answer.
 4. For each run and each check, score from 0 to 1 strictly by that check's rubric. Do not invent extra criteria. Write one or two plain sentences on why.

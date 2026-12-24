@@ -8,7 +8,7 @@ description: >-
 
 New traces come first: run both tools side by side, compare, then remove the old one. Old traces can follow through the ingestion API with their original timestamps (see "Move history").
 
-Fetch `https://www.uncoil.dev/docs/switching.md`, `https://www.uncoil.dev/docs/integrations.md` and `https://www.uncoil.dev/docs/api.md` first.
+Names and options are on the `switching`, `integrations` and `api` pages (with `read_doc` from the `uncoil-docs` server).
 
 ## 1. Interview, briefly
 

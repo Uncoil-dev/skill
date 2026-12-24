@@ -12,16 +12,18 @@ Work in this order. Stop and tell the user if a step fails.
 
 Find the language (TypeScript/JavaScript or Python), the package manager, and the model SDK or framework in use: `openai`, `@anthropic-ai/sdk`, Vercel AI SDK, LangChain/LangGraph, or none. Find the single place where one agent run starts (request handler, queue worker, `main`). Tell the user what you found in one line.
 
-Fetch the current guide before writing code: `https://www.uncoil.dev/docs/typescript.md` or `https://www.uncoil.dev/docs/python.md`, and `https://www.uncoil.dev/docs/provider-integrations.md`.
+Take names and options from the `typescript` or `python` page and the `provider-integrations` page (with `read_doc` from the `uncoil-docs` server), not from memory.
 
 ## 2. Install
+
+Tell the user which package you add before you add it. Both are published by Uncoil, with install steps at `https://www.uncoil.dev/docs/quickstart`.
 
 - TypeScript/JavaScript: `@uncoil.dev/sdk` with the project's own package manager. Node.js is required.
 - Python: `uncoil-sdk` with the project's own tool (pip, uv, poetry). For providers add extras, for example `uncoil-sdk[openai,anthropic,langgraph]`.
 
 ## 3. Sign in
 
-Run `npx @uncoil.dev/sdk login`. It prints a web address and a short code; show both to the user and wait for the command to finish. The user signs in, picks or creates a project, and the command saves `UNCOIL_API_KEY` and `UNCOIL_PROJECT_ID` to `.env.local`.
+Run `npx --no-install uncoil login` (Python: `uncoil login`). It uses the SDK you just installed in the project and downloads nothing. It prints a web address and a short code; show both to the user and wait for the command to finish. The user signs in, picks or creates a project, and the command saves `UNCOIL_API_KEY` and `UNCOIL_PROJECT_ID` to `.env.local`.
 
 - Never ask the user to paste a key. Never invent or hard-code one.
 - Use `--no-browser` when no browser is available.
@@ -39,6 +41,7 @@ One agent run must become one run with its tool calls. `init()` alone records ea
 | Vercel AI SDK | `uncoilMiddleware()` on the model, `traceTools(tools)` on the tools, `traceAgent` around the agent function. |
 | LangChain / LangGraph | TypeScript: `callbacks: [new UncoilLangGraphHandler()]`, without `init()`. Python: `uncoil.init()`. |
 | OpenAI Agents SDK | TypeScript: `addTraceProcessor(new UncoilTracingProcessor())`, without `init()`. Python: `add_trace_processor(uncoil.openai_agents_processor())`, without `uncoil.init()`. |
+| Claude Agent SDK | One new tracer per query, without `init()`: `new UncoilClaudeAgent({ name })` (TypeScript) or `uncoil.claude_agent_tracer(name=...)` with the `uncoil-sdk[claude-agent]` extra (Python). Pass its `hooks()` in the query options and read the messages through its `watch()`. |
 | Anything else | Wrap the run entry point with `traceAgent` / `@trace_agent`, and record steps with `span` / `observe`. |
 
 Rules:
@@ -53,8 +56,8 @@ Rules:
 ## 5. Verify
 
 1. Run the agent once for real, on a task that uses a tool. Ask first if that could send a message, spend money or change live data.
-2. Run `npx @uncoil.dev/sdk doctor` (Python: `uncoil doctor`). It checks the key, region and network and sends one test trace. If a line fails, fix the cause and run it again. If it says the key and project do not match, repeat step 3 in this folder. The test trace is not the user's agent, so a pass is not the finish.
-3. Run `npx @uncoil.dev/sdk runs --since 30m --json` (Python: `uncoil runs --since 30m --json`). Setup is done only when the run you just made is there as one run and its `spanCount` covers its model and tool calls.
+2. Run `npx --no-install uncoil doctor` (Python: `uncoil doctor`). It checks the key, region and network and sends one test trace. If a line fails, fix the cause and run it again. If it says the key and project do not match, repeat step 3 in this folder. The test trace is not the user's agent, so a pass is not the finish.
+3. Run `npx --no-install uncoil runs --since 30m --json` (Python: `uncoil runs --since 30m --json`). Setup is done only when the run you just made is there as one run and its `spanCount` covers its model and tool calls.
 
 If the run is missing, split into several runs, or has no tool steps, go back to section 4. If it still does not show after a minute, use the `debug-uncoil-traces` skill.
 

@@ -10,7 +10,7 @@ This skill uses the `uncoil-traces` MCP server (tools `find_failed_runs`, `list_
 
 ## 0. Check the connection
 
-The server reads the key from the `UNCOIL_API_KEY` environment variable of the editor process. If the tools are missing or return 401, tell the user to set that variable and restart the editor. Never ask for the key in chat, never write it into a file or config.
+The server uses the Uncoil project key from this plugin's settings. If the tools are missing or return 401, tell the user to open `/plugin` in Claude Code, choose this plugin, configure its Uncoil project key and start a new session. Never ask for the key in chat, never write it into a file or config.
 
 ## 1. Find the run
 

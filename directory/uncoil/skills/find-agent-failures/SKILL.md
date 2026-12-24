@@ -8,7 +8,7 @@ description: >-
 
 The goal is a short ranked list of failure groups, each with example runs, a likely cause and a fix to try. Do not fix single runs one by one until the groups are known.
 
-Read `https://www.uncoil.dev/docs/trace-anatomy.md` first so field names are right. If tracing is not working at all, use `debug-uncoil-traces` instead.
+Take field names from the `trace-anatomy` page (with `read_doc` from the `uncoil-docs` server). If tracing is not working at all, use `debug-uncoil-traces` instead.
 
 ## Ground rules
 

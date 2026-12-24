@@ -28,7 +28,7 @@
     "uncoil_api_key": {
       "type": "string",
       "title": "Uncoil project key",
-      "description": "Lets Claude read failed runs from your Uncoil project. Leave empty to use the skills and docs only.",
+      "description": "Lets Claude read runs from your Uncoil project and save grades you ask for. It is sent only to www.uncoil.dev. Leave empty to use the skills and docs only.",
       "sensitive": true
     }
   }

@@ -8,7 +8,7 @@ description: >-
 
 The plan: a small file of cases, a script that runs the real agent on each case, scores each answer, records runs and scores in Uncoil, and exits with an error when the pass rate is too low.
 
-Follow the `uncoil` skill rules. Fetch `https://www.uncoil.dev/docs/feedback-and-scores.md` and `https://www.uncoil.dev/docs/costs.md` first.
+Follow the `uncoil` skill rules. Names and options are on the `feedback-and-scores` and `costs` pages (with `read_doc` from the `uncoil-docs` server).
 
 ## What Uncoil does and does not do
 
@@ -26,7 +26,7 @@ Ask only what the code cannot tell you:
 
 ## 2. Write the cases
 
-Create `evals/cases.jsonl` (or similar), one case per line: `id`, `input`, and the expectation (`expected`, `mustContain`, `tool`, or a rubric). Start with 15 to 30 cases: the ones that broke before, a few typical ones, a few hostile ones. Use synthetic or scrubbed text only. Ask the user for real failures to add; never copy production data in without asking.
+Create `quality/cases.jsonl` (or similar), one case per line: `id`, `input`, and the expectation (`expected`, `mustContain`, `tool`, or a rubric). Start with 15 to 30 cases: the ones that broke before, a few typical ones, a few hostile ones. Use synthetic or scrubbed text only. Ask the user for real failures to add; never copy production data in without asking.
 
 ## 3. Write the check script
 
@@ -69,14 +69,14 @@ Example for GitHub Actions. Add a separate job so it can be required or not.
 name: Quality checks
 on: pull_request
 jobs:
-  evals:
+  quality:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - run: npm ci
-      - run: npm run evals
+      # Install the project here the way its other jobs do.
+      - run: node quality/check.mjs
         env:
           UNCOIL_API_KEY: ${{ secrets.UNCOIL_API_KEY }}
           UNCOIL_PROJECT_ID: ${{ vars.UNCOIL_PROJECT_ID }}

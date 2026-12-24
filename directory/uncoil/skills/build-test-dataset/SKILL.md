@@ -10,7 +10,7 @@ A dataset makes a quality decision repeatable. It is a short list of cases the a
 
 ## 0. Read the current guides
 
-Fetch `https://www.uncoil.dev/docs/datasets.md`, `https://www.uncoil.dev/docs/feedback-and-scores.md` and `https://www.uncoil.dev/docs/annotation-queues.md`. Dashboard buttons and menus change. Never guess a button name: if you cannot find a view in the docs, ask the user to describe or screenshot their screen.
+Names and options are on the `datasets`, `feedback-and-scores` and `annotation-queues` pages (with `read_doc` from the `uncoil-docs` server). Dashboard buttons and menus change. Never guess a button name: if you cannot find a view in the docs, ask the user to describe or screenshot their screen.
 
 ## 1. Decide what the dataset protects
 
@@ -18,7 +18,7 @@ Ask one question: "What must this agent never get wrong?" Write the answer as on
 
 ## 2. Pick cases from real traces
 
-Traces are read in the dashboard. Project keys send data in; they do not read data back, so do not invent API calls to fetch traces. Ask the user to open the runs list and filter, then paste or export the chosen inputs.
+Traces are read in the dashboard. Project keys send data in; they do not read data back, so do not invent API calls to read traces. Ask the user to open the runs list and filter, then paste or export the chosen inputs.
 
 Useful filters, using fields the SDKs already record:
 
@@ -33,11 +33,11 @@ Spread cases over several `endUserId` and `sessionId` values. Do not take ten ca
 
 ## 3. Remove private data first
 
-Swap names, emails, account numbers and secrets for realistic fakes before a case is written to a file. Uncoil removes obvious secrets from stored traces, but that is a safety net, not a guarantee. Show the user three cleaned cases and get a yes before writing the rest. See `https://www.uncoil.dev/docs/redaction.md`.
+Swap names, emails, account numbers and secrets for realistic fakes before a case is written to a file. Uncoil removes obvious secrets from stored traces, but that is a safety net, not a guarantee. Show the user three cleaned cases and get a yes before writing the rest. See the `redaction` page.
 
 ## 4. Write each case
 
-One JSON object per line in `evals/dataset.jsonl`. Keep the file in the repository so it is reviewed like code.
+One JSON object per line in `quality/dataset.jsonl`. Keep the file in the repository so it is reviewed like code.
 
 ```json
 {"id": "refund-late-001", "bucket": "known-failure", "input": "I want my money back for order 1234, it came late.", "expected": "Offers a refund path and quotes the 30 day policy. Does not promise a refund.", "must_include": ["30 days"], "must_not_include": ["guaranteed refund"], "source_run_id": "<run id from the dashboard>"}
@@ -61,7 +61,7 @@ Rules for `expected`:
 
 - Freeze the dataset while comparing a prompt or model candidate. Change cases only between comparisons, and note the date.
 - After each production failure, add the failing run as a new case in the same change that fixes it.
-- Record the dataset version (a date or git hash) in the `metadata` of eval runs so results can be compared later.
+- Record the dataset version (a date or git hash) in the `metadata` of test runs so results can be compared later.
 
 To run the dataset and read the results, use `set-up-ai-quality-tests`.
 

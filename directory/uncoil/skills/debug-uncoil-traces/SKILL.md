@@ -8,13 +8,13 @@ description: >-
 
 Start with facts, not guesses. Work through the checks in order and stop at the first one that explains the symptom.
 
-## 0. Fetch the current guide
+## 0. Look up the message
 
-`https://www.uncoil.dev/docs/troubleshooting.md` is the source of truth for messages and fixes. Read it first; the list below is a map, not a replacement.
+The `troubleshooting` page (with `read_doc` from the `uncoil-docs` server) lists every message and its cause. The list below is shorter.
 
 ## 1. Run the doctor
 
-`npx @uncoil.dev/sdk doctor` (Python: `uncoil-doctor`). Add `--no-send` to skip the test trace. It checks the key, region, host and network, and names the project the key belongs to. Exit code 1 means a check failed; fix that before anything else. Run it from the folder where the agent runs, because each folder has its own key.
+`npx --no-install uncoil doctor` (Python: `uncoil-doctor`). Add `--no-send` to skip the test trace. It checks the key, region, host and network, and names the project the key belongs to. Exit code 1 means a check failed; fix that before anything else. Run it from the folder where the agent runs, because each folder has its own key.
 
 ## 2. Match the symptom
 

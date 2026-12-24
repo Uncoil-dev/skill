@@ -10,7 +10,7 @@ Goal: a short list of changes, each with a real before and after number. Never p
 
 ## 0. Read the current guides
 
-Fetch these as Markdown first: `https://www.uncoil.dev/docs/costs.md`, `https://www.uncoil.dev/docs/prompt-caching.md`, `https://www.uncoil.dev/docs/evaluation.md`.
+Names and options are on the `costs`, `prompt-caching` and `evaluation` pages (with `read_doc` from the `uncoil-docs` server).
 
 ## 1. Check that cost is recorded
 
@@ -25,7 +25,7 @@ Traces are read in the dashboard, not through project keys. Ask the user to open
 - average latency
 - the five most expensive runs
 
-A screenshot or a copied table is enough. Do not invent API calls for reading traces. If the user wants a copy of the data, see `https://www.uncoil.dev/docs/export.md`.
+A screenshot or a copied table is enough. Do not invent API calls for reading traces. If the user wants a copy of the data, see the `export` page.
 
 ## 3. Find the biggest lever
 
@@ -44,7 +44,7 @@ Sort by total cost, not by price per call. A cheap step called often can cost mo
 
 A cheaper run that is wrong is not a saving. Before any change reaches production:
 
-1. Run the old and the new version on the same inputs, ideally a dataset built from real traces (`https://www.uncoil.dev/docs/datasets.md`).
+1. Run the old and the new version on the same inputs, ideally a dataset built from real traces (see the `datasets` page).
 2. Compare quality signals, cost, latency and failures side by side (`evaluation`).
 3. If the prompt changed, record `promptVersionId` so the trace viewer can compare runs by version.
 
