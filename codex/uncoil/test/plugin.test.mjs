@@ -12,10 +12,23 @@ import { parseTranscript } from "../src/parse.mjs";
 import { scrub, shown, turnSpans } from "../src/send.mjs";
 import { contentOf, madeWith, rememberContent } from "../src/content.mjs";
 import { run, stateFile } from "../src/hook.mjs";
-import { sendAfterTurn } from "../src/background.mjs";
+import { sendAfterTurn, waitForEnd } from "../src/background.mjs";
 
 const fixture = join(import.meta.dirname, "fixtures", "basic.jsonl");
 const base = { apiKey: "uncoil_sk_live_x", host: "https://eu.cloud.uncoil.dev", enabled: true, tags: [], content: "full", maxChars: 100, debug: false };
+
+/** Most tests are about sending, so they act as if the hook of every turn ran with this content setting. */
+const remember = (path, { stateDir, content }) => {
+  for (const turn of parseTranscript(readFileSync(path, "utf8")).turns) rememberContent(`${stateFile({ stateDir }, path)}.content`, turn.id, content);
+};
+const runKnown = (input, config, deps) => {
+  remember(input.transcript_path, config);
+  return run(input, config, deps);
+};
+const sendKnown = (job, load, options) => {
+  remember(job.transcript_path, load());
+  return sendAfterTurn(job, load, options);
+};
 
 test("parses turns, tool calls and token use without double counting", () => {
   const { sessionId, turns } = parseTranscript(readFileSync(fixture, "utf8"));
@@ -62,11 +75,11 @@ test("sends only finished turns, and never sends a turn twice", async () => {
     return { ok: true, status: 200 };
   };
   const config = { ...base, stateDir: dir };
-  await run({ transcript_path: fixture }, config, { fetchImpl });
+  await runKnown({ transcript_path: fixture }, config, { fetchImpl });
   assert.equal(calls.length, 3);
   assert.equal(calls[0].url, "https://eu.cloud.uncoil.dev/api/ingest");
   assert.equal(calls[0].auth, "Bearer uncoil_sk_live_x");
-  await run({ transcript_path: fixture }, config, { fetchImpl });
+  await runKnown({ transcript_path: fixture }, config, { fetchImpl });
   assert.equal(calls.length, 3);
 });
 
@@ -152,10 +165,10 @@ test("a rejected turn is retried on the next run", async () => {
   let count = 0;
   const fetchImpl = async () => ({ ok: status === 200, status, count: count++ });
   const config = { ...base, stateDir: dir };
-  await run({ transcript_path: fixture }, config, { fetchImpl });
+  await runKnown({ transcript_path: fixture }, config, { fetchImpl });
   status = 200;
   const before = count;
-  await run({ transcript_path: fixture }, config, { fetchImpl });
+  await runKnown({ transcript_path: fixture }, config, { fetchImpl });
   assert.equal(count - before, 3);
 });
 
@@ -254,13 +267,13 @@ test("a rate limit stops sending until Uncoil's wait is over, then only the unse
   };
   const deps = { fetchImpl, now: () => clock };
   const config = { ...base, stateDir: dir };
-  await run({ transcript_path: fixture }, config, deps);
+  await runKnown({ transcript_path: fixture }, config, deps);
   assert.equal(sent.length, 1);
   refuse = false;
-  await run({ transcript_path: fixture }, config, deps);
+  await runKnown({ transcript_path: fixture }, config, deps);
   assert.equal(sent.length, 1, "nothing is sent while Uncoil asked to wait");
   clock += 30_000;
-  await run({ transcript_path: fixture }, config, deps);
+  await runKnown({ transcript_path: fixture }, config, deps);
   assert.equal(sent.length, 3);
   assert.equal(new Set(sent).size, 3, "no span is sent twice");
 });
@@ -277,7 +290,7 @@ test("when Uncoil is down the queue stops early and waits a minute, then every s
     const tried = [];
     const stored = [];
     const state = { answer };
-    const stop = () => run({ transcript_path: path }, { ...base, stateDir: dir }, { now: () => clock, fetchImpl: async (url, init) => {
+    const stop = () => runKnown({ transcript_path: path }, { ...base, stateDir: dir }, { now: () => clock, fetchImpl: async (url, init) => {
       const { spanId, createdAt } = JSON.parse(init.body);
       tried.push(spanId);
       const reply = state.answer(spanId);
@@ -371,7 +384,7 @@ test("the last turn is tried again after a rate limit, and not after Uncoil refu
       stored.push(JSON.parse(init.body).spanId);
       return { ok: true, status: 202 };
     };
-    await sendAfterTurn({ transcript_path: path, turn_id: "t" }, () => ({ ...base, stateDir }), { fetchImpl });
+    await sendKnown({ transcript_path: path, turn_id: "t" }, () => ({ ...base, stateDir }), { fetchImpl });
     return { count, stored };
   };
   const limited = await attempt({ ok: false, status: 429, headers: new Headers({ "retry-after": "1" }) });
@@ -400,7 +413,7 @@ test("one process per session keeps trying: the newest takes over and every turn
   for (const name of ["t0", "t1", "t2", "t3"]) {
     appendFileSync(path, event("task_started", { turn_id: name }) + event("task_complete", { turn_id: name }));
     running.add(name);
-    all.push(sendAfterTurn({ transcript_path: path, turn_id: name }, () => ({ ...base, stateDir }), { fetchImpl, giveUpMs: 8000, beatMs: 50 }).then(() => running.delete(name)));
+    all.push(sendKnown({ transcript_path: path, turn_id: name }, () => ({ ...base, stateDir }), { fetchImpl, giveUpMs: 8000, beatMs: 50 }).then(() => running.delete(name)));
     await until(() => running.size === 1 && refused > 0);
     assert.deepEqual([...running], [name], "the older one stops");
   }
@@ -417,7 +430,7 @@ test("a process never sends a turn that is newer than its own, which may have ot
   writeFileSync(path, turn("older") + turn("newer"));
   const sent = [];
   rememberContent(`${stateFile({ stateDir }, path)}.content`, "older", "full");
-  await run({ transcript_path: path, turn_id: "older" }, { ...base, stateDir }, { fetchImpl: async (url, init) => ({ ok: true, status: 202, sent: sent.push(JSON.parse(init.body).input) }) });
+  await runKnown({ transcript_path: path, turn_id: "older" }, { ...base, stateDir }, { fetchImpl: async (url, init) => ({ ok: true, status: 202, sent: sent.push(JSON.parse(init.body).input) }) });
   assert.deepEqual(sent, ["older", "older"]);
 });
 
@@ -486,7 +499,7 @@ test("a process that is overtaken just as it gets the lock gives it back", async
   syncBuiltinESMExports();
   let count = 0;
   try {
-    await sendAfterTurn({ transcript_path: path, turn_id: "t" }, () => ({ ...base, stateDir }), { fetchImpl: async () => ({ ok: true, status: 202, count: count++ }), beatMs: 10 });
+    await sendKnown({ transcript_path: path, turn_id: "t" }, () => ({ ...base, stateDir }), { fetchImpl: async () => ({ ok: true, status: 202, count: count++ }), beatMs: 10 });
     await new Promise((resolve) => setTimeout(resolve, 50));
   } finally {
     fs.writeFileSync = write;
@@ -509,7 +522,7 @@ test("a turn left at the last moment is not forgotten", async () => {
   await Promise.all(Array.from({ length: 40 }, async (_, i) => {
     await new Promise((resolve) => setTimeout(resolve, i * 23));
     appendFileSync(path, event("task_started", { turn_id: `t${i}` }) + event("task_complete", { turn_id: `t${i}` }));
-    await sendAfterTurn({ transcript_path: path, turn_id: `t${i}` }, () => ({ ...base, stateDir }), { fetchImpl, beatMs: 10 });
+    await sendKnown({ transcript_path: path, turn_id: `t${i}` }, () => ({ ...base, stateDir }), { fetchImpl, beatMs: 10 });
   }));
   assert.equal(stored.length, 80);
   assert.equal(new Set(stored).size, 80);
@@ -522,23 +535,34 @@ test("a lock left behind never blocks a turn, also with a date in the future or 
     writeFileSync(path, event("task_started", { turn_id: "t" }) + event("task_complete", { turn_id: "t" }));
     leave(`${stateFile({ stateDir }, path)}.lock`);
     let count = 0;
-    await sendAfterTurn({ transcript_path: path, turn_id: "t" }, () => ({ ...base, stateDir }), { fetchImpl: async () => ({ ok: true, status: 202, count: count++ }), staleMs: 300 });
+    await sendKnown({ transcript_path: path, turn_id: "t" }, () => ({ ...base, stateDir }), { fetchImpl: async () => ({ ok: true, status: 202, count: count++ }), staleMs: 300 });
     assert.equal(count, 2);
   }
 });
 
-test("a turn without a hook of its own never shows its text", () => {
+test("a turn without a hook of its own is never sent", () => {
   const file = join(mkdtempSync(join(tmpdir(), "uncoil-")), "s.content");
-  const ids = ["a", "b", "c", "d", "e", "f"];
-  assert.equal(contentOf(file, ids, "full")("a"), "redacted", "nothing is remembered");
-  for (const [turnId, content] of [["b", "full"], ["d", "full"], ["f", "redacted"]]) rememberContent(file, turnId, content);
-  assert.deepEqual(ids.map(contentOf(file, ids, "full")), ["redacted", "full", "redacted", "full", "redacted", "redacted"], "c may have been made after a switch");
-  assert.deepEqual(ids.map(contentOf(file, ids, "redacted")), ids.map(() => "redacted"));
-  rememberContent(file, "e", "off");
-  assert.deepEqual(ids.map(contentOf(file, ids, "full")), ["redacted", "full", "redacted", "full", "off", "redacted"]);
-  assert.equal(contentOf(file, ["d", "stopped", "e"], "full")("stopped"), "off", "it was probably made while tracing was off");
-  rememberContent(file, "b", "redacted");
-  assert.equal(contentOf(file, ids, "full")("b"), "redacted", "a turn that went on after a switch stays hidden");
+  const ids = ["a", "b", "c", "d"];
+  assert.equal(contentOf(file, "full")("a"), "off", "nothing is remembered");
+  for (const [turnId, content] of [["a", "full"], ["b", "redacted"], ["d", "off"]]) rememberContent(file, turnId, content);
+  assert.deepEqual(ids.map(contentOf(file, "full")), ["full", "redacted", "off", "off"], "c may have been made while tracing was off");
+  assert.deepEqual(ids.map(contentOf(file, "redacted")), ["redacted", "redacted", "off", "off"]);
+  rememberContent(file, "a", "redacted");
+  assert.equal(contentOf(file, "full")("a"), "redacted", "a turn that went on after a switch stays hidden");
+});
+
+test("the background process stops soon after the transcript goes quiet, not while Codex still writes", async () => {
+  const path = join(mkdtempSync(join(tmpdir(), "uncoil-")), "s.jsonl");
+  writeFileSync(path, event("task_started", { turn_id: "t" }));
+  const started = performance.now();
+  assert.equal(await waitForEnd({ transcript_path: path, turn_id: "t" }, 60_000, 300), false);
+  assert.ok(performance.now() - started < 3000);
+  const writing = setInterval(() => appendFileSync(path, event("agent_message", { message: "more" })), 100);
+  setTimeout(() => {
+    clearInterval(writing);
+    appendFileSync(path, event("task_complete", { turn_id: "t" }));
+  }, 1500);
+  assert.equal(await waitForEnd({ transcript_path: path, turn_id: "t" }, 60_000, 700), true);
 });
 
 test("without a key a turn is remembered as hidden, and nothing is written for people who never had one", () => {
@@ -549,7 +573,7 @@ test("without a key a turn is remembered as hidden, and nothing is written for p
   assert.equal(madeWith({ ...base, stateDir: join(stateDir, "none"), apiKey: "", enabled: false }), "off");
 });
 
-test("a turn made while tracing was off is never sent, also by a later turn", async () => {
+test("a turn made while tracing was off is never sent, also by a later turn or when it was interrupted", async () => {
   const bodies = [];
   const server = http.createServer((request, response) => {
     let body = "";
@@ -561,7 +585,7 @@ test("a turn made while tracing was off is never sent, also by a later turn", as
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
     for (const change of ["file", "variable", "variable, with the key gone too"]) {
-      for (const switches of [["on", "off", "on"], ["off", "off", "on"]]) {
+      for (const switches of [["on", "off", "on"], ["off", "off", "on"], ["on", "interrupted", "on"]]) {
         bodies.length = 0;
         const home = mkdtempSync(join(tmpdir(), "home-"));
         const path = join(home, "s.jsonl");
@@ -572,6 +596,11 @@ test("a turn made while tracing was off is never sent, also by a later turn", as
         for (const [i, state] of switches.entries()) {
           if (change === "file") writeFileSync(join(home, ".codex", "uncoil.json"), JSON.stringify({ enabled: state === "on" }));
           appendFileSync(path, event("task_started", { turn_id: `t${i}` }) + event("user_message", { message: `PROMPT-${i}` }));
+          if (state === "interrupted") {
+            // Codex runs no hook then, so tracing may have been off.
+            appendFileSync(path, event("turn_aborted", { turn_id: `t${i}` }));
+            continue;
+          }
           await new Promise((resolve) => {
             const child = spawn(process.execPath, [join(import.meta.dirname, "..", "src", "hook.mjs")], { env: change === "file" ? env : { ...env, UNCOIL_CODEX_ENABLED: String(state === "on"), UNCOIL_API_KEY: state === "off" && change !== "variable" ? "" : "k" }, stdio: ["pipe", "ignore", "ignore"] });
             child.on("exit", resolve);

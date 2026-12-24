@@ -8,6 +8,8 @@ import { run, stateFile } from "./hook.mjs";
 
 // How long to wait for the end mark, and after that for Uncoil to take everything.
 const GIVE_UP_MS = 10 * 60_000;
+// Without a new line in the transcript for this long, Codex was most likely stopped before it could write the end mark.
+const QUIET_MS = 2 * 60_000;
 // The process that holds a lock changes it every second.
 const STALE_LOCK_MS = 30_000;
 
@@ -36,13 +38,15 @@ function endsTurn(line, turnId) {
   }
 }
 
-/** Waits until the transcript says the turn ended. `from` is its size when the hook ran, so only new lines are read. */
-export async function waitForEnd({ transcript_path: path, turn_id: turnId, from = 0 }, giveUpMs = GIVE_UP_MS) {
+/** Waits until the transcript says the turn ended, or gives up. `from` is its size when the hook ran, so only new lines are read. */
+export async function waitForEnd({ transcript_path: path, turn_id: turnId, from = 0 }, giveUpMs = GIVE_UP_MS, quietMs = QUIET_MS) {
   const deadline = performance.now() + giveUpMs;
-  for (let wait = 50; performance.now() < deadline; wait = Math.min(1000, wait * 1.2)) {
+  let quietSince = performance.now();
+  for (let wait = 50; performance.now() < Math.min(deadline, quietSince + quietMs); wait = Math.min(1000, wait * 1.2)) {
     try {
       const { lines, next } = readNew(path, from);
       if (lines.some((line) => endsTurn(line, turnId))) return true;
+      if (next !== from) quietSince = performance.now();
       from = next;
     } catch {
       return false;
@@ -151,14 +155,14 @@ async function takeLock(path, newest, { staleMs, beatMs }) {
  * process per session does that: the newest takes over what an older one could not send yet. `load` gives the settings and
  * is called before every try, so a changed settings file counts at once.
  */
-export async function sendAfterTurn(job, load, { giveUpMs = GIVE_UP_MS, staleMs = STALE_LOCK_MS, beatMs = 1000, ...deps } = {}) {
+export async function sendAfterTurn(job, load, { giveUpMs = GIVE_UP_MS, quietMs = QUIET_MS, staleMs = STALE_LOCK_MS, beatMs = 1000, ...deps } = {}) {
   let from = job.from;
   try {
     from ??= statSync(job.transcript_path).size;
   } catch {
     return;
   }
-  await waitForEnd(job, giveUpMs);
+  await waitForEnd(job, giveUpMs, quietMs);
   const { stateDir } = load();
   try {
     mkdirSync(stateDir, { recursive: true });

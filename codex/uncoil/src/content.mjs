@@ -6,7 +6,7 @@ import { dirname } from "node:path";
 
 /**
  * The setting to remember for a turn made now. Without a key its text stays hidden, also once there is a key again. Someone
- * who never had a key gets no file, and a turn that nothing is known about stays hidden too.
+ * who never had a key gets no file, and a turn that nothing is known about is not sent.
  */
 export function madeWith(config) {
   if (!config.enabled) return "off";
@@ -20,7 +20,7 @@ export function rememberContent(file, turnId, content) {
     mkdirSync(dirname(file), { recursive: true });
     appendFileSync(file, `${turnId} ${content}\n`);
   } catch {
-    // an unknown turn stays hidden
+    // an unknown turn is not sent
   }
 }
 
@@ -42,16 +42,13 @@ export function readContent(file) {
 
 /**
  * The setting to send a turn with, or "off" when it must not be sent. "full" only when it is full now and was full when
- * the turn was made. For a turn without a hook of its own, such as an interrupted one, nobody knows the setting, so its
- * text stays hidden, and next to a turn that was off it is not sent.
+ * the turn was made. For a turn without a hook of its own, such as an interrupted one, nobody knows the setting. Tracing
+ * may have been off, so it is not sent.
  */
-export function contentOf(file, turnIds, now) {
+export function contentOf(file, now) {
   const known = readContent(file);
-  const near = (ids) => known.get(ids.find((turnId) => known.has(turnId)));
   return (turnId) => {
-    const at = turnIds.indexOf(turnId);
-    const made = known.has(turnId) ? [known.get(turnId)] : [near(turnIds.slice(0, at).reverse()), near(turnIds.slice(at + 1))];
-    if (made.includes("off")) return "off";
-    return now === "full" && known.get(turnId) === "full" ? "full" : "redacted";
+    const made = known.get(turnId) ?? "off";
+    return made === "full" && now !== "full" ? "redacted" : made;
   };
 }

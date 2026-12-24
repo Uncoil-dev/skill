@@ -65,19 +65,19 @@ With newer models Codex runs its commands from a script, so a trace shows one `e
 
 ## When a turn is sent
 
-Codex marks a turn as finished only after its `Stop` hooks have run. The hook therefore starts a short background process and returns right away. That process waits up to ten minutes for the end mark, sends the turn and stops.
+Codex marks a turn as finished only after its `Stop` hooks have run. The hook therefore starts a short background process and returns right away. That process waits for the end mark, sends the turn and stops. If Codex is stopped before it writes the mark, the process ends after two minutes without a new line in the session file, and the turn is sent after the next one in the same session.
 
-A turn you interrupt is sent after the next turn in the same session. If you interrupt the last one, it stays unsent, because Codex runs no hook for it.
+A turn you interrupt is not sent, and its tokens are not counted. Codex runs no hook for it, so the plugin cannot know whether tracing was on.
 
 If Codex is the main process of a container that stops as soon as `codex exec` ends, the background process stops with it. Keep the container open for a few seconds after the run.
 
 ## Costs
 
-The plugin sends the input tokens of each turn with the part read from the prompt cache and the part written to it, and Uncoil prices each part at its own rate. Versions before 0.2.2 left those two counts out, so cached tokens were priced like new input. Turns that an older version already sent keep their old cost. Run `codex plugin marketplace upgrade` and restart Codex to update. Codex then asks you to trust the hook again. Until you do, nothing is sent, also not from `codex exec`. The turns from that time are sent after the next turn in the same session.
+The plugin sends the input tokens of each turn with the part read from the prompt cache and the part written to it, and Uncoil prices each part at its own rate. Versions before 0.2.2 left those two counts out, so cached tokens were priced like new input. Turns that an older version already sent keep their old cost. Run `codex plugin marketplace upgrade` and restart Codex to update. Codex then asks you to trust the hook again. Until you do, nothing is sent, also not from `codex exec`. Turns made in that time, and turns an older version had not sent yet, stay unsent.
 
 ## Data
 
-With `content` set to `full`, prompts, answers and tool inputs and outputs are sent to Uncoil. Uncoil removes obvious secrets and masks emails, phone numbers and card numbers, but do not trace sessions you do not want stored there. If Uncoil cannot be reached, one background process per session tries again every minute, until ten minutes after the newest turn. After that the unsent turns go with the next one. Turns that are still unsent go out with the newest settings, except that a turn made with hidden text stays hidden when you turn on full content later. A turn you interrupt has no hook of its own, so it goes out hidden too, with its tokens counted, even if tracing was off only during that turn. The same goes for a turn made without a key.
+With `content` set to `full`, prompts, answers and tool inputs and outputs are sent to Uncoil. Uncoil removes obvious secrets and masks emails, phone numbers and card numbers, but do not trace sessions you do not want stored there. If Uncoil cannot be reached, one background process per session tries again every minute, until ten minutes after the newest turn. After that the unsent turns go with the next one. Turns that are still unsent go out with the newest settings, except that a turn made with hidden text stays hidden when you turn on full content later. A turn made without a key goes out hidden. Of a turn made while tracing was off, nothing is sent, not even the model or the tool names.
 
 ## Develop
 

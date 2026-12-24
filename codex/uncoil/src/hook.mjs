@@ -60,7 +60,7 @@ export async function run(input, config = loadConfig(), deps = {}) {
 
   const last = session.turns.findIndex((turn) => turn.id === input.turn_id);
   const turns = last < 0 ? session.turns : session.turns.slice(0, last + 1);
-  const content = contentOf(contentFile(config, input.transcript_path), session.turns.map((turn) => turn.id), config.content);
+  const content = contentOf(contentFile(config, input.transcript_path), config.content);
   const pending = turns.filter((turn) => turn.done && content(turn.id) !== "off" && !state.turns.has(turn.id)).map((turn) => ({ id: turn.id, spans: turnSpans(session, turn, { ...config, content: content(turn.id) }) }));
   const queue = pending.flatMap((item) => item.spans).filter((span) => !state.spans.has(span.spanId));
   // Spans that got no answer before go last, so a few that Uncoil cannot store never hold up the rest.
