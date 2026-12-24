@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../src/config.mjs";
 import { parseTranscript } from "../src/parse.mjs";
-import { scrub, turnSpans } from "../src/send.mjs";
+import { scrub, shown, turnSpans } from "../src/send.mjs";
 import { run } from "../src/hook.mjs";
 
 const fixture = join(import.meta.dirname, "fixtures", "basic.jsonl");
@@ -118,6 +118,30 @@ test("secret patterns cover JSON and quoted shell input, leave ordinary words al
   const started = Date.now();
   scrub("TOKEN".repeat(50000));
   assert.ok(Date.now() - started < 500, "long input stays fast");
+});
+
+test("keys without a name next to them, sign-in headers and command passwords are replaced, also at the cut", () => {
+  // Joined here, so no scanner takes these made-up values for real ones.
+  const value = ["Zq7x9Kp2mVw", "8RtY4nLb6HcD"].join("");
+  const samples = [
+    `redis://:${value}@cache:6379`, `postgres://app:ab@${value}@db/x`, `https://${value}@github.com/a/b`,
+    `${"sk"}_live_${value}`, `${"whsec"}_${value}`, `${"npm"}_${value}abcdefghijklm`, `${"AIza"}${value}abcdefghijkl`,
+    `${"eyJ"}hbGciOiJIUzI1NiJ9.eyJzdWIiOjF9.${value}`, `https://hooks.slack.com/${"services"}/T0/B0/${value}`,
+    `authorization: bearer ${value}`, `x-api-key: ${value}`, `Cookie: theme=dark; sid=${value}`,
+    `curl -u "ann:${value}" https://x`, `deploy --password "${value}"`, `--password ${value}`, JSON.stringify(["deploy", "--api-key", value]), `mysql -u root -p${value} shop`, `curl -d '{"password": "${value}"}' https://x`,
+    `SG.${value}.${value}`, `lin_api_${value}${value}`, `ntn_${value}${value}`, `tvly-dev-${value}a`, `pplx-${value}${value}`,
+    `r8_${value}${value}`.slice(0, 40), `figd_${value}${value}`, `re_abcdefg1_${value}a`.slice(0, 36), `bot123456789:AA${value}abcdefghij/getMe`, `AccountKey=${value}==;x`,
+  ];
+  for (const sample of samples) {
+    assert.ok(!scrub(sample).includes(value), sample);
+    assert.ok(!scrub(JSON.stringify({ command: sample })).includes(value), sample);
+  }
+  const settings = { content: "full", maxChars: 1000 };
+  const key = `-----BEGIN PRIVATE KEY-----\n${`${value}${value}\n`.repeat(40)}-----END PRIVATE KEY-----`;
+  assert.ok(!shown(`${"a ".repeat(400)}${key}`, settings).includes(value), "a key that is cut off");
+  const whole = `-----BEGIN PRIVATE KEY-----\n${"A".repeat(500)}\n-----END PRIVATE KEY-----`;
+  assert.ok(!shown(`${whole} ${"a ".repeat(300)}https://x:${value}@h ${"b".repeat(2000)}`, settings).includes(value.slice(0, 6)), "a password at the cut");
+  for (const plain of ["npm_config_registry=https://registry.npmjs.org", "docker run -u 1000:1000 node", "mysql database my-project not found", "mysql -h db --port 3306 failed", "error: option --token is missing", "ssh://git@github.com/acme/app", "grep '-----BEGIN PRIVATE KEY-----' src/a.ts"]) assert.equal(scrub(plain), plain);
 });
 
 test("a rate limit stops sending until Uncoil's wait is over, then only the unsent spans go", async () => {
