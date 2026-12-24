@@ -33,6 +33,12 @@ export async function run(input, config = loadConfig(), deps = {}) {
   const made = madeWith(config);
   if (!made) return log("no UNCOIL_API_KEY; skipping");
   if (!input?.transcript_path) return log("hook input has no transcript_path; skipping");
+  const file = stateFile(config, input.transcript_path);
+  const contentFile = `${file}.content`;
+  // Also while tracing is off, so this turn stays unsent once tracing is on again. Written at the start of a turn too,
+  // because no Stop hook runs for a turn that fails or is interrupted.
+  if (input.prompt_id) rememberContent(contentFile, input.prompt_id, made);
+  if (input.hook_event_name === "UserPromptSubmit") return;
 
   let session;
   try {
@@ -43,11 +49,9 @@ export async function run(input, config = loadConfig(), deps = {}) {
 
   // The Stop hook runs when Claude Code finishes answering, so the last turn is complete too.
   const last = session.turns.at(-1);
-  const file = stateFile(config, input.transcript_path);
-  const contentFile = `${file}.content`;
   if (last && (input.hook_event_name ?? "Stop") === "Stop") {
     last.done = true;
-    // Also while tracing is off, so this turn stays unsent once tracing is on again.
+    // Older versions of Claude Code give no prompt_id.
     rememberContent(contentFile, last.id, made);
   }
   if (!config.enabled) return log("turned off");
@@ -62,7 +66,7 @@ export async function run(input, config = loadConfig(), deps = {}) {
   const contentFor = contentOf(contentFile, config.content);
   for (const turn of session.turns) {
     if (!turn.done || state.turns.has(turn.id)) continue;
-    const content = contentFor(turn.id);
+    const content = contentFor(turn.id, turn.promptId);
     if (content === "off") continue;
     const spans = turnSpans(session, turn, { ...config, content });
     const queue = spans.filter((span) => !state.spans.has(span.spanId));

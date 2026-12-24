@@ -148,5 +148,7 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
   const sends = config.enabled && config.apiKey && input.transcript_path;
   const made = madeWith(config);
   if (made && input.transcript_path && input.turn_id) rememberContent(contentFile(config, input.transcript_path), input.turn_id, made);
+  // Only the setting is written down at the start of a turn. No Stop hook runs for a turn that fails or is interrupted.
+  if (input.hook_event_name === "UserPromptSubmit") process.exit();
   if (!sends || !(await sendInBackground(input, cwd, config).catch(() => false))) await run(input, config).catch(() => {});
 }

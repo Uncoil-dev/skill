@@ -323,22 +323,30 @@ test("a turn is only sent when it was made with tracing on, and never with more 
   const dir = mkdtempSync(join(tmpdir(), "uncoil-"));
   const transcript = join(dir, "session.jsonl");
   const at = (second) => new Date(Date.UTC(2026, 11, 24, 7, 0, second)).toISOString();
-  const say = (name, second) =>
+  const say = (name, second, file = transcript, turnPromptId = `p-${name}`, promptId = `p-${name}`) =>
     [
-      { type: "user", uuid: `u-${name}`, sessionId: "s", timestamp: at(second), message: { role: "user", content: `prompt-${name}` } },
+      { type: "user", promptId, turnPromptId, uuid: `u-${name}`, sessionId: "s", timestamp: at(second), message: { role: "user", content: `prompt-${name}` } },
       { type: "assistant", uuid: `a-${name}`, sessionId: "s", timestamp: at(second + 1), message: { id: `m-${name}`, model: `model-${name}`, stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 }, content: [{ type: "text", text: "ok" }] } },
-    ].forEach((line) => appendFileSync(transcript, `${JSON.stringify(line)}\n`));
+    ].forEach((line) => appendFileSync(file, `${JSON.stringify(line)}\n`));
   const bodies = [];
   let status = 200;
   const fetchImpl = async (_url, init) => {
     if (status === 200) bodies.push(init.body);
     return { ok: status === 200, status };
   };
-  const stop = (settings) => run({ transcript_path: transcript, hook_event_name: "Stop" }, { ...base, stateDir: join(dir, "state"), ...settings }, { fetchImpl });
+  const hook = (settings, input) => run({ transcript_path: transcript, ...input }, { ...base, stateDir: join(dir, "state"), ...settings }, { fetchImpl });
+  const start = (settings, name) => hook(settings, { hook_event_name: "UserPromptSubmit", prompt_id: `p-${name}` });
+  const stop = (settings) => hook(settings, { hook_event_name: "Stop" });
 
   say("off", 1);
   await stop({ enabled: false });
-  say("interrupted", 5); // no Stop hook runs for this one
+  say("unknown", 3); // made before the plugin was updated
+  // No Stop hook runs for a turn that fails or is interrupted.
+  await start({}, "failed");
+  say("failed", 5);
+  appendFileSync(transcript, `${JSON.stringify({ type: "user", promptId: "p-failed", uuid: "u-mark", timestamp: at(7), message: { role: "user", content: [{ type: "text", text: "[Request interrupted by user]" }] } })}\n`);
+  await start({ enabled: false }, "failedoff");
+  say("failedoff", 8);
   say("on", 10);
   await stop({});
   status = 400;
@@ -350,7 +358,20 @@ test("a turn is only sent when it was made with tracing on, and never with more 
 
   const sent = bodies.join("\n");
   assert.ok(!/(prompt|model)-off/.test(sent), "nothing of the turn made while tracing was off");
-  assert.ok(!/(prompt|model)-interrupted/.test(sent), "nothing of a turn whose setting is unknown");
+  assert.ok(!/(prompt|model)-unknown/.test(sent), "nothing of a turn whose setting is unknown");
+  assert.ok(!/(prompt|model)-failedoff/.test(sent), "nothing of a turn that failed while tracing was off");
+  assert.ok(sent.includes("prompt-failed") && !sent.includes("[Request interrupted"), "a turn that failed or was interrupted while tracing was on, as one turn");
   assert.ok(sent.includes("prompt-on") && sent.includes("prompt-last"));
   assert.ok(sent.includes("model-hidden") && !sent.includes("prompt-hidden"), "a turn made with hidden text stays hidden");
+
+  // A fork copies the older turns to a new file. Versions differ in whether they keep the ids of the older prompts.
+  for (const kept of ["p-off", null]) {
+    bodies.length = 0;
+    const fork = join(dir, `fork-${kept}.jsonl`);
+    say("off", 1, fork, kept, "p-new");
+    await hook({}, { transcript_path: fork, hook_event_name: "UserPromptSubmit", prompt_id: "p-new" });
+    say("new", 30, fork, kept && "p-new", "p-new");
+    await hook({}, { transcript_path: fork, hook_event_name: "Stop", prompt_id: "p-new" });
+    assert.ok(bodies.join("").includes("prompt-new") && !bodies.join("").includes("-off"), "a fork sends only its own turn");
+  }
 });

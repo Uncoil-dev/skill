@@ -107,7 +107,7 @@ hooks = true
 enabled = true
 ```
 
-Set your project key where Codex runs, for example `export UNCOIL_API_KEY=uncoil_sk_live_...`, then restart Codex and trust the Uncoil `Stop` hook in `/hooks`. Nothing is sent before you trust it. Full settings are in [`codex/uncoil/README.md`](codex/uncoil/README.md).
+Set your project key where Codex runs, for example `export UNCOIL_API_KEY=uncoil_sk_live_...`, then restart Codex and trust the two Uncoil hooks in `/hooks`. Nothing is sent before you trust it. Full settings are in [`codex/uncoil/README.md`](codex/uncoil/README.md).
 
 ## OpenCode plugin
 

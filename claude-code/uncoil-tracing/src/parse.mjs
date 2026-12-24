@@ -19,6 +19,8 @@ function isPrompt(line) {
   if (line.type !== "user" || line.isMeta || line.isCompactSummary || line.isSidechain) return false;
   const content = line.message?.content;
   if (typeof content === "string") return true;
+  // Claude Code writes this line itself when a turn is interrupted. It belongs to that turn.
+  if (textOf(content).startsWith("[Request interrupted by user")) return false;
   return Array.isArray(content) && content.length > 0 && !content.some((part) => part?.type === "tool_result");
 }
 
@@ -43,7 +45,7 @@ export function parseTranscript(text) {
     const at = ms(line.timestamp);
 
     if (isPrompt(line)) {
-      turn = { id: line.uuid ?? `turn-${turns.length + 1}`, startedAt: at, endedAt: at, prompt: textOf(line.message.content), answer: "", calls: [], tools: [], done: false };
+      turn = { id: line.uuid ?? `turn-${turns.length + 1}`, promptId: line.turnPromptId ?? line.promptId, startedAt: at, endedAt: at, prompt: textOf(line.message.content), answer: "", calls: [], tools: [], done: false };
       turns.push(turn);
       continue;
     }
@@ -92,6 +94,9 @@ export function parseTranscript(text) {
       }
     }
   }
+  // A forked session copies older turns and can give them all the id of its first new prompt, so a shared id says nothing.
+  const shared = turns.filter((t) => turns.some((other) => other !== t && other.promptId === t.promptId));
+  for (const t of shared) t.promptId = undefined;
   // Every turn but the last is finished; the hook marks the last one when Claude Code stops.
   turns.forEach((t, index) => (t.done = index < turns.length - 1));
   return { sessionId, turns };

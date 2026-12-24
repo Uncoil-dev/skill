@@ -14,7 +14,7 @@ export function madeWith(config) {
   return existsSync(config.stateDir) ? "redacted" : undefined;
 }
 
-/** Written when the turn's hook runs. One short line per turn: its id and "full", "redacted" or "off", never any text. */
+/** Written when a turn starts and again when it ends. One short line each time: the turn's id and "full", "redacted" or "off", never any text. */
 export function rememberContent(file, turnId, content) {
   try {
     mkdirSync(dirname(file), { recursive: true });
@@ -26,7 +26,7 @@ export function rememberContent(file, turnId, content) {
 
 const STRICTEST = ["off", "redacted", "full"];
 
-/** What is remembered per turn. A turn whose hook ran more than once keeps the strictest setting. */
+/** What is remembered per turn. When a setting changed during a turn, the strictest one counts. */
 export function readContent(file) {
   const known = new Map();
   try {
@@ -41,14 +41,15 @@ export function readContent(file) {
 }
 
 /**
- * The setting to send a turn with, or "off" when it must not be sent. "full" only when it is full now and was full when
- * the turn was made. For a turn without a hook of its own, such as an interrupted one, nobody knows the setting. Tracing
- * may have been off, so it is not sent.
+ * The setting to send a turn with, or "off" when it must not be sent. Takes every id the turn is known by. "full" only
+ * when it is full now and was full all through the turn. A turn that nothing is remembered about may have been made while
+ * tracing was off, so it is not sent.
  */
 export function contentOf(file, now) {
   const known = readContent(file);
-  return (turnId) => {
-    const made = known.get(turnId) ?? "off";
-    return made === "full" && now !== "full" ? "redacted" : made;
+  return (...ids) => {
+    const made = ids.map((id) => known.get(id)).filter(Boolean);
+    if (!made.length) return "off";
+    return STRICTEST.find((content) => content === now || made.includes(content));
   };
 }

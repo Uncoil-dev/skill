@@ -49,7 +49,7 @@ Input tokens include cached tokens; the cache split is kept on each model call. 
 
 ## How it works
 
-A `SessionStart` hook starts the browser sign-in when no key is set; a small background process waits for your approval and saves the key. A `Stop` hook reads the session transcript after each answer and sends the turns it has not sent before. It remembers sent turns in `~/.claude/uncoil-state`, and with which setting each turn was made. A turn made while tracing was off is never sent, and one made with hidden text stays hidden when you turn on full content later. A turn you interrupt is not sent, because no hook runs for it and the setting is unknown.
+A `SessionStart` hook starts the browser sign-in when no key is set; a small background process waits for your approval and saves the key. A `Stop` hook reads the session transcript after each answer and sends the turns it has not sent before. It remembers sent turns in `~/.claude/uncoil-state`, and with which setting each turn was made. A turn made while tracing was off is never sent, and one made with hidden text stays hidden when you turn on full content later. A `UserPromptSubmit` hook writes the setting down when a turn starts, and if it changes before the end, the strictest one counts. A turn that fails or that you interrupt is sent with the next turn in the same session.
 
 ## Test
 

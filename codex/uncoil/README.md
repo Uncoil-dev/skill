@@ -18,7 +18,7 @@ hooks = true
 enabled = true
 ```
 
-Restart Codex. When **Hooks need review** shows up, open `/hooks` and trust the Uncoil `Stop` hook. Nothing is sent before that.
+Restart Codex. When **Hooks need review** shows up, open `/hooks` and trust the two Uncoil hooks, `UserPromptSubmit` and `Stop`. Nothing is sent before that.
 
 ## Settings
 
@@ -65,9 +65,9 @@ With newer models Codex runs its commands from a script, so a trace shows one `e
 
 ## When a turn is sent
 
-Codex marks a turn as finished only after its `Stop` hooks have run. The hook therefore starts a short background process and returns right away. That process waits for the end mark, sends the turn and stops. If Codex is stopped before it writes the mark, the process ends after two minutes without a new line in the session file, and the turn is sent after the next one in the same session.
+Codex marks a turn as finished only after its `Stop` hooks have run. The hook therefore starts a short background process and returns right away. That process waits for the end mark, sends the turn and stops. If Codex is stopped before it writes the mark, or another `Stop` hook works for longer, the process ends after two minutes without a new line in the session file, and the turn is sent after the next one in the same session.
 
-A turn you interrupt is not sent, and its tokens are not counted. Codex runs no hook for it, so the plugin cannot know whether tracing was on.
+A turn that fails or that you interrupt is sent after the next turn in the same session. Codex runs no `Stop` hook for it, so if it is the last one it stays unsent. A manual `/compact` is not sent and its tokens are not counted, because no hook tells the plugin whether tracing was on.
 
 If Codex is the main process of a container that stops as soon as `codex exec` ends, the background process stops with it. Keep the container open for a few seconds after the run.
 
@@ -77,7 +77,7 @@ The plugin sends the input tokens of each turn with the part read from the promp
 
 ## Data
 
-With `content` set to `full`, prompts, answers and tool inputs and outputs are sent to Uncoil. Uncoil removes obvious secrets and masks emails, phone numbers and card numbers, but do not trace sessions you do not want stored there. If Uncoil cannot be reached, one background process per session tries again every minute, until ten minutes after the newest turn. After that the unsent turns go with the next one. Turns that are still unsent go out with the newest settings, except that a turn made with hidden text stays hidden when you turn on full content later. A turn made without a key goes out hidden. Of a turn made while tracing was off, nothing is sent, not even the model or the tool names.
+With `content` set to `full`, prompts, answers and tool inputs and outputs are sent to Uncoil. Uncoil removes obvious secrets and masks emails, phone numbers and card numbers, but do not trace sessions you do not want stored there. If Uncoil cannot be reached, one background process per session tries again every minute, until ten minutes after the newest turn. After that the unsent turns go with the next one. Turns that are still unsent go out with the newest settings, except that a turn made with hidden text stays hidden when you turn on full content later. A turn made without a key goes out hidden. Of a turn made while tracing was off, nothing is sent, not even the model or the tool names. The plugin writes the setting down when a turn starts and when it ends, and the strictest one counts.
 
 ## Develop
 

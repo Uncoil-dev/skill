@@ -573,7 +573,7 @@ test("without a key a turn is remembered as hidden, and nothing is written for p
   assert.equal(madeWith({ ...base, stateDir: join(stateDir, "none"), apiKey: "", enabled: false }), "off");
 });
 
-test("a turn made while tracing was off is never sent, also by a later turn or when it was interrupted", async () => {
+test("a turn made while tracing was off is never sent, also by a later turn, and one that failed while it was on is", async () => {
   const bodies = [];
   const server = http.createServer((request, response) => {
     let body = "";
@@ -585,29 +585,29 @@ test("a turn made while tracing was off is never sent, also by a later turn or w
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
     for (const change of ["file", "variable", "variable, with the key gone too"]) {
-      for (const switches of [["on", "off", "on"], ["off", "off", "on"], ["on", "interrupted", "on"]]) {
+      for (const switches of [["on", "off", "on"], ["off", "off", "on"], ["on", "unknown", "on"], ["on", "on, failed", "on"], ["on", "off, failed", "on"], ["on", "on, then off", "on"]]) {
         bodies.length = 0;
         const home = mkdtempSync(join(tmpdir(), "home-"));
         const path = join(home, "s.jsonl");
         mkdirSync(join(home, ".codex"));
         writeFileSync(path, "");
         const env = { ...process.env, HOME: home, USERPROFILE: home, UNCOIL_API_KEY: "k", UNCOIL_CODEX_CONTENT: "full", UNCOIL_HOST: `http://127.0.0.1:${server.address().port}` };
-        const expected = switches.flatMap((state, i) => (state === "on" ? [`PROMPT-${i}`, `PROMPT-${i}`] : []));
-        for (const [i, state] of switches.entries()) {
-          if (change === "file") writeFileSync(join(home, ".codex", "uncoil.json"), JSON.stringify({ enabled: state === "on" }));
-          appendFileSync(path, event("task_started", { turn_id: `t${i}` }) + event("user_message", { message: `PROMPT-${i}` }));
-          if (state === "interrupted") {
-            // Codex runs no hook then, so tracing may have been off.
-            appendFileSync(path, event("turn_aborted", { turn_id: `t${i}` }));
-            continue;
-          }
-          await new Promise((resolve) => {
-            const child = spawn(process.execPath, [join(import.meta.dirname, "..", "src", "hook.mjs")], { env: change === "file" ? env : { ...env, UNCOIL_CODEX_ENABLED: String(state === "on"), UNCOIL_API_KEY: state === "off" && change !== "variable" ? "" : "k" }, stdio: ["pipe", "ignore", "ignore"] });
+        const expected = switches.flatMap((state, i) => (["on", "on, failed"].includes(state) ? [`PROMPT-${i}`, `PROMPT-${i}`] : []));
+        const hook = (name, turn_id, on) => {
+          if (change === "file") writeFileSync(join(home, ".codex", "uncoil.json"), JSON.stringify({ enabled: on }));
+          return new Promise((resolve) => {
+            const child = spawn(process.execPath, [join(import.meta.dirname, "..", "src", "hook.mjs")], { env: change === "file" ? env : { ...env, UNCOIL_CODEX_ENABLED: String(on), UNCOIL_API_KEY: !on && change !== "variable" ? "" : "k" }, stdio: ["pipe", "ignore", "ignore"] });
             child.on("exit", resolve);
-            child.stdin.end(JSON.stringify({ transcript_path: path, turn_id: `t${i}`, cwd: home }));
+            child.stdin.end(JSON.stringify({ hook_event_name: name, transcript_path: path, turn_id, cwd: home }));
           });
+        };
+        for (const [i, state] of switches.entries()) {
+          appendFileSync(path, event("task_started", { turn_id: `t${i}` }) + event("user_message", { message: `PROMPT-${i}` }));
+          if (state !== "unknown") await hook("UserPromptSubmit", `t${i}`, state.startsWith("on"));
+          // Codex runs no Stop hook for a turn that fails or is interrupted.
+          if (state !== "unknown" && !state.endsWith("failed")) await hook("Stop", `t${i}`, state === "on");
           appendFileSync(path, event("task_complete", { turn_id: `t${i}` }));
-          const due = 2 * switches.slice(0, i + 1).filter((value) => value === "on").length;
+          const due = 2 * switches.slice(0, i + 1).filter((value) => ["on", "on, failed"].includes(value)).length;
           if (state === "on") await until(() => bodies.length >= due);
         }
         await new Promise((resolve) => setTimeout(resolve, 300));
