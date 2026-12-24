@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildSpans, errorLine, flushSession, loadConfig, scrub, shown } from "../uncoil.js";
+import { buildSpans, errorLine, flushSession, loadConfig, scrub, shown, UncoilPlugin } from "../uncoil.js";
 
 const config = (extra = {}) => ({ apiKey: "uncoil_sk_live_k", host: "https://eu.cloud.uncoil.dev", enabled: true, content: "full", tags: ["app"], maxChars: 50, stateFile: join(mkdtempSync(join(tmpdir(), "oc-")), "state.json"), ...extra });
 
@@ -42,10 +42,59 @@ test("session.idle sends the new replies once", async () => {
   const fetchImpl = async (_url, init) => (calls.push(JSON.parse(init.body)), { ok: true, status: 200 });
   const client = { session: { messages: async () => ({ data: messages }) } };
   const cfg = config();
-  await flushSession("s1", client, cfg, { fetchImpl });
+  const live = new Set(["a1"]);
+  await flushSession("s1", client, cfg, { fetchImpl, live });
   assert.equal(calls.length, 4);
-  await flushSession("s1", client, cfg, { fetchImpl });
+  await flushSession("s1", client, cfg, { fetchImpl, live });
   assert.equal(calls.length, 4);
+});
+
+test("a reply is only sent when it was made with tracing on, and never with more text than it was made with", async () => {
+  const history = [];
+  const client = { session: { messages: async () => ({ data: history }) } };
+  const bodies = [];
+  let status = 200;
+  const home = mkdtempSync(join(tmpdir(), "oc-"));
+  const fetchBefore = globalThis.fetch;
+  const envBefore = { ...process.env };
+  globalThis.fetch = async (_url, init) => {
+    if (status === 200) bodies.push(init.body);
+    return { ok: status === 200, status };
+  };
+  // Every start of OpenCode loads the plugin again, with the settings of that moment.
+  const start = (settings) => {
+    Object.assign(process.env, { HOME: home, USERPROFILE: home, UNCOIL_API_KEY: "k", UNCOIL_OPENCODE_ENABLED: "true", UNCOIL_OPENCODE_CONTENT: "full" }, settings);
+    return UncoilPlugin({ client });
+  };
+  const say = async (plugin, name) => {
+    const reply = { id: `a-${name}`, role: "assistant", sessionID: "s1", parentID: `u-${name}`, modelID: `model-${name}`, tokens: { input: 1, output: 1 }, time: { created: 1000 } };
+    await plugin.event?.({ event: { type: "message.updated", properties: { info: { ...reply } } } });
+    reply.time = { created: 1000, completed: 2000 };
+    history.push({ info: { id: `u-${name}`, role: "user" }, parts: [{ type: "text", text: `prompt-${name}` }] }, { info: reply, parts: [{ type: "text", text: "ok" }] });
+    await plugin.event?.({ event: { type: "message.updated", properties: { info: reply } } });
+    await plugin.event?.({ event: { type: "session.idle", properties: { sessionID: "s1" } } });
+  };
+  try {
+    await say(await start({ UNCOIL_OPENCODE_ENABLED: "false" }), "off");
+    // A forked session announces copies of older replies, which are finished already.
+    const forked = await start({});
+    await forked.event({ event: { type: "message.updated", properties: { info: history[1].info } } });
+    await say(forked, "on");
+    status = 400;
+    await say(await start({ UNCOIL_OPENCODE_CONTENT: "redacted" }), "hidden");
+    status = 200;
+    await say(await start({}), "last");
+  } finally {
+    globalThis.fetch = fetchBefore;
+    for (const name of ["HOME", "USERPROFILE", "UNCOIL_API_KEY", "UNCOIL_OPENCODE_ENABLED", "UNCOIL_OPENCODE_CONTENT"]) {
+      if (envBefore[name] === undefined) delete process.env[name];
+      else process.env[name] = envBefore[name];
+    }
+  }
+  const sent = bodies.join("\n");
+  assert.ok(!/(prompt|model)-off/.test(sent), "nothing of the reply made while tracing was off");
+  assert.ok(sent.includes("prompt-on") && sent.includes("prompt-last"));
+  assert.ok(sent.includes("model-hidden") && !sent.includes("prompt-hidden"), "a reply made with hidden text stays hidden");
 });
 
 test("stays off without a key and honours the off switch", async () => {

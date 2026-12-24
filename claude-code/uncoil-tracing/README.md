@@ -30,7 +30,7 @@ Settings come from `~/.claude/uncoil.json`, then `<project>/.claude/uncoil.json`
 | `UNCOIL_API_KEY` | `api_key` | saved by the browser sign-in | Project key. |
 | `UNCOIL_REGION` | `region` | from the key, else `eu` | `eu` or `us`. |
 | `UNCOIL_HOST` | `host` | region host | Send to another Uncoil host. |
-| `UNCOIL_CLAUDE_CODE_ENABLED` | `enabled` | `true` | Set to `false` to stop sending, for example in one project. |
+| `UNCOIL_CLAUDE_CODE_ENABLED` | `enabled` | `true` | Set to `false` to stop sending, for example in one project. A turn made while it is off is never sent. |
 | `UNCOIL_CLAUDE_CODE_TAGS` | `tags` | none | Extra tags, comma separated. |
 | `UNCOIL_ENVIRONMENT` | `environment` | none | Environment label on every run. |
 | `UNCOIL_USER_ID` | `user_id` | none | End user id on every run, to split cost by person. |
@@ -49,7 +49,7 @@ Input tokens include cached tokens; the cache split is kept on each model call. 
 
 ## How it works
 
-A `SessionStart` hook starts the browser sign-in when no key is set; a small background process waits for your approval and saves the key. A `Stop` hook reads the session transcript after each answer and sends the turns it has not sent before. It remembers sent turns in `~/.claude/uncoil-state`.
+A `SessionStart` hook starts the browser sign-in when no key is set; a small background process waits for your approval and saves the key. A `Stop` hook reads the session transcript after each answer and sends the turns it has not sent before. It remembers sent turns in `~/.claude/uncoil-state`, and with which setting each turn was made. A turn made while tracing was off is never sent, and one made with hidden text stays hidden when you turn on full content later. A turn you interrupt is not sent, because no hook runs for it and the setting is unknown.
 
 ## Test
 

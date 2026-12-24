@@ -29,14 +29,14 @@ Environment variables, or `~/.config/opencode/uncoil.json`:
 | --- | --- | --- |
 | `apiKey` | `UNCOIL_API_KEY` | none (nothing is sent) |
 | `host` / `region` | `UNCOIL_HOST` / `UNCOIL_REGION` | the region of your key (`eu` or `us`) |
-| `enabled` | `UNCOIL_OPENCODE_ENABLED` | `true`; set `false` to switch off |
+| `enabled` | `UNCOIL_OPENCODE_ENABLED` | `true`; set `false` to switch off. A reply made while it is off is never sent |
 | `environment` | `UNCOIL_ENVIRONMENT` | none |
 | `userId` | `UNCOIL_USER_ID` | none |
 | `tags` | none | none |
 | `content` | `UNCOIL_OPENCODE_CONTENT` | `redacted`; set `full` to also send prompts, answers, tool input and tool output |
 | `maxChars` | none | `20000` per prompt, answer or tool output |
 
-Traces carry the `opencode` tag. Replies are sent when a session goes idle. The plugin remembers what it sent in `~/.config/opencode/uncoil-state.json`, so restarting does not send anything twice.
+Traces carry the `opencode` tag. Replies are sent when a session goes idle. The plugin remembers what it sent in `~/.config/opencode/uncoil-state.json`, so restarting does not send anything twice. Replies made while tracing was off, without a key or before the plugin was installed are never sent, and a reply made with hidden text stays hidden when you turn on full content later.
 
 ## What gets sent
 

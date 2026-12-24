@@ -1,17 +1,24 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadConfig } from "../src/config.mjs";
 import { parseTranscript } from "../src/parse.mjs";
-import { errorLine, scrub, shown, turnSpans } from "../src/send.mjs";
+import { errorLine, id, scrub, shown, turnSpans } from "../src/send.mjs";
 import { run } from "../src/hook.mjs";
+import { rememberContent } from "../src/content.mjs";
 
 const fixture = join(import.meta.dirname, "fixtures", "basic.jsonl");
 const base = { apiKey: "uncoil_sk_live_x", host: "https://eu.cloud.uncoil.dev", enabled: true, tags: [], content: "full", maxChars: 100, debug: false };
+
+const stateFor = (dir, transcript) => join(dir, `${id(transcript)}.json`);
+/** The fixture holds several turns, as if a Stop hook had run after each of them with full text on. */
+function rememberFixture(dir) {
+  for (const turn of parseTranscript(readFileSync(fixture, "utf8")).turns) rememberContent(`${stateFor(dir, fixture)}.content`, turn.id, "full");
+}
 
 test("splits turns at typed prompts and counts each model call's usage once", () => {
   const { sessionId, turns } = parseTranscript(readFileSync(fixture, "utf8"));
@@ -43,6 +50,7 @@ test("builds a span per model call and tool call, with tools under the call that
 
 test("on Stop it sends every finished turn once, including the last one", async () => {
   const dir = mkdtempSync(join(tmpdir(), "uncoil-"));
+  rememberFixture(dir);
   const calls = [];
   const fetchImpl = async (url, init) => {
     calls.push({ url, auth: init.headers.authorization, body: JSON.parse(init.body) });
@@ -82,6 +90,7 @@ test("both hooks run when ~/.claude is a link to another folder", async () => {
 
 test("a rejected turn is retried on the next run", async () => {
   const dir = mkdtempSync(join(tmpdir(), "uncoil-"));
+  rememberFixture(dir);
   let status = 400;
   let count = 0;
   const fetchImpl = async () => {
@@ -272,6 +281,7 @@ test("reads the key from the shared ~/.uncoil/.env that one sign-in writes for e
 
 test("a rate limit stops sending until Uncoil's wait is over, then only the unsent spans go", async () => {
   const dir = mkdtempSync(join(tmpdir(), "uncoil-"));
+  rememberFixture(dir);
   let clock = 1_000_000;
   let refuse = true;
   const sent = [];
@@ -297,6 +307,7 @@ test("a rate limit stops sending until Uncoil's wait is over, then only the unse
 
 test("reads the turn list that older versions saved", async () => {
   const dir = mkdtempSync(join(tmpdir(), "uncoil-"));
+  rememberFixture(dir);
   let count = 0;
   const fetchImpl = async () => { count++; return { ok: true, status: 202 }; };
   const config = { ...base, stateDir: dir };
@@ -306,4 +317,40 @@ test("reads the turn list that older versions saved", async () => {
   writeFileSync(join(dir, file), JSON.stringify(saved.turns));
   await run({ transcript_path: fixture, hook_event_name: "Stop" }, config, { fetchImpl });
   assert.equal(count, 6);
+});
+
+test("a turn is only sent when it was made with tracing on, and never with more text than it was made with", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "uncoil-"));
+  const transcript = join(dir, "session.jsonl");
+  const at = (second) => new Date(Date.UTC(2026, 11, 24, 7, 0, second)).toISOString();
+  const say = (name, second) =>
+    [
+      { type: "user", uuid: `u-${name}`, sessionId: "s", timestamp: at(second), message: { role: "user", content: `prompt-${name}` } },
+      { type: "assistant", uuid: `a-${name}`, sessionId: "s", timestamp: at(second + 1), message: { id: `m-${name}`, model: `model-${name}`, stop_reason: "end_turn", usage: { input_tokens: 1, output_tokens: 1 }, content: [{ type: "text", text: "ok" }] } },
+    ].forEach((line) => appendFileSync(transcript, `${JSON.stringify(line)}\n`));
+  const bodies = [];
+  let status = 200;
+  const fetchImpl = async (_url, init) => {
+    if (status === 200) bodies.push(init.body);
+    return { ok: status === 200, status };
+  };
+  const stop = (settings) => run({ transcript_path: transcript, hook_event_name: "Stop" }, { ...base, stateDir: join(dir, "state"), ...settings }, { fetchImpl });
+
+  say("off", 1);
+  await stop({ enabled: false });
+  say("interrupted", 5); // no Stop hook runs for this one
+  say("on", 10);
+  await stop({});
+  status = 400;
+  say("hidden", 15);
+  await stop({ content: "redacted" });
+  status = 200;
+  say("last", 20);
+  await stop({});
+
+  const sent = bodies.join("\n");
+  assert.ok(!/(prompt|model)-off/.test(sent), "nothing of the turn made while tracing was off");
+  assert.ok(!/(prompt|model)-interrupted/.test(sent), "nothing of a turn whose setting is unknown");
+  assert.ok(sent.includes("prompt-on") && sent.includes("prompt-last"));
+  assert.ok(sent.includes("model-hidden") && !sent.includes("prompt-hidden"), "a turn made with hidden text stays hidden");
 });

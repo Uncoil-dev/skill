@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadConfig } from "./config.mjs";
+import { contentOf, madeWith, rememberContent } from "./content.mjs";
 import { parseTranscript } from "./parse.mjs";
 import { id, postSpan, turnSpans } from "./send.mjs";
 
@@ -29,8 +30,8 @@ const TIME_BUDGET_MS = 20_000;
 /** Sends every finished turn that has not been sent yet. Never throws. */
 export async function run(input, config = loadConfig(), deps = {}) {
   const log = (...args) => config.debug && console.error("[uncoil-claude-code]", ...args);
-  if (!config.enabled) return log("turned off");
-  if (!config.apiKey) return log("no UNCOIL_API_KEY; skipping");
+  const made = madeWith(config);
+  if (!made) return log("no UNCOIL_API_KEY; skipping");
   if (!input?.transcript_path) return log("hook input has no transcript_path; skipping");
 
   let session;
@@ -42,18 +43,28 @@ export async function run(input, config = loadConfig(), deps = {}) {
 
   // The Stop hook runs when Claude Code finishes answering, so the last turn is complete too.
   const last = session.turns.at(-1);
-  if (last && (input.hook_event_name ?? "Stop") === "Stop") last.done = true;
-
   const file = stateFile(config, input.transcript_path);
+  const contentFile = `${file}.content`;
+  if (last && (input.hook_event_name ?? "Stop") === "Stop") {
+    last.done = true;
+    // Also while tracing is off, so this turn stays unsent once tracing is on again.
+    rememberContent(contentFile, last.id, made);
+  }
+  if (!config.enabled) return log("turned off");
+  if (!config.apiKey) return log("no UNCOIL_API_KEY; skipping");
+
   const state = readState(file);
   const now = deps.now ?? Date.now;
   if (state.pausedUntil > now()) return log("Uncoil asked to wait after a rate limit; sending after the next turn");
   state.pausedUntil = 0;
   const deadline = now() + (deps.timeBudgetMs ?? TIME_BUDGET_MS);
 
+  const contentFor = contentOf(contentFile, config.content);
   for (const turn of session.turns) {
     if (!turn.done || state.turns.has(turn.id)) continue;
-    const spans = turnSpans(session, turn, config);
+    const content = contentFor(turn.id);
+    if (content === "off") continue;
+    const spans = turnSpans(session, turn, { ...config, content });
     const queue = spans.filter((span) => !state.spans.has(span.spanId));
     let failed = false;
     const worker = async () => {

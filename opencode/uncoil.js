@@ -114,8 +114,9 @@ const textOf = (parts = []) => parts.filter((p) => p.type === "text" && !p.synth
 /**
  * Turns a session's messages (as returned by client.session.messages) into spans.
  * Only replies that have finished are included. One run is one user prompt and all the replies it caused.
+ * `contentFor` gets the ids of a run's replies and says whether to send it "full" or "redacted", or nothing to leave it out.
  */
-export function buildSpans(sessionID, messages, config) {
+export function buildSpans(sessionID, messages, settings, contentFor = () => settings.content) {
   const prompts = new Map();
   for (const m of messages) if (m.info.role === "user") prompts.set(m.info.id, textOf(m.parts));
 
@@ -129,6 +130,10 @@ export function buildSpans(sessionID, messages, config) {
 
   const out = [];
   for (const [promptId, replies] of runs) {
+    const ids = replies.map((r) => r.info.id);
+    const content = contentFor(ids);
+    if (!content) continue;
+    const config = { ...settings, content };
     const runId = hash(sessionID, promptId);
     const prompt = shown(prompts.get(promptId) ?? "", config);
     const common = { runId, sessionId: sessionID, environment: config.environment, endUserId: config.endUserId, tags: ["opencode", ...config.tags], traceName: "OpenCode turn" };
@@ -180,7 +185,7 @@ export function buildSpans(sessionID, messages, config) {
       input: prompt || "(no prompt text)",
       output: shown(textOf(last.parts), config) || "(no text answer)",
     });
-    out.push({ key: `${promptId}:${replies.map((r) => r.info.id).join(",")}`, spans: spans.map((s) => Object.fromEntries(Object.entries(s).filter(([, v]) => v !== undefined))) });
+    out.push({ key: `${promptId}:${ids.join(",")}`, ids, content, spans: spans.map((s) => Object.fromEntries(Object.entries(s).filter(([, v]) => v !== undefined))) });
   }
   return out;
 }
@@ -206,34 +211,50 @@ export async function postSpan(config, span, { fetchImpl = fetch, retries = 2 } 
   return false;
 }
 
-function loadSent(file) {
+/** The runs that were sent, and per reply that still has to go out whether it was made with "full" or "redacted" text. */
+function loadState(file) {
   const data = readJson(file);
-  return new Set(Array.isArray(data.sent) ? data.sent : []);
+  return { sent: new Set(Array.isArray(data.sent) ? data.sent : []), waiting: new Map(Array.isArray(data.waiting) ? data.waiting : []) };
 }
 
-function saveSent(file, sent) {
+/** Reads the file again before each change, because several sessions can finish at the same time. */
+function changeState(file, change) {
   try {
+    const { sent, waiting } = loadState(file);
+    change(sent, waiting);
     mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, JSON.stringify({ sent: [...sent].slice(-2000) }));
+    writeFileSync(file, JSON.stringify({ sent: [...sent].slice(-2000), waiting: [...waiting].slice(-2000) }));
   } catch {
-    // losing this file only risks sending a reply twice
+    // losing this file only risks sending a reply twice, or not at all
   }
 }
 
-/** Sends the finished replies of one session that were not sent yet. Never throws. */
+/**
+ * Sends the finished replies of one session that were not sent yet. Never throws. `deps.live` holds the ids of the replies
+ * made while this plugin was running. An older reply only goes out when it is in the state file as waiting: otherwise it
+ * may have been made while tracing was off, so it is not sent.
+ */
 export async function flushSession(sessionID, client, config, deps = {}) {
   try {
     const response = await client.session.messages({ path: { id: sessionID } });
     const messages = response?.data ?? response;
     if (!Array.isArray(messages)) return;
-    const sent = loadSent(config.stateFile);
-    for (const run of buildSpans(sessionID, messages, config)) {
+    const { sent, waiting } = loadState(config.stateFile);
+    const contentFor = (ids) => {
+      const made = ids.map((id) => waiting.get(id) ?? (deps.live?.has(id) ? config.content : undefined));
+      if (!made.every(Boolean)) return undefined;
+      return [...made, config.content].every((content) => content === "full") ? "full" : "redacted";
+    };
+    for (const run of buildSpans(sessionID, messages, config, contentFor)) {
       const key = `${sessionID}:${run.key}`;
       if (sent.has(key)) continue;
+      changeState(config.stateFile, (_, waiting) => run.ids.forEach((id) => waiting.set(id, run.content)));
       const results = await Promise.all(run.spans.map((span) => postSpan(config, span, deps)));
       if (results.every(Boolean)) {
-        sent.add(key);
-        saveSent(config.stateFile, sent);
+        changeState(config.stateFile, (sent, waiting) => {
+          sent.add(key);
+          run.ids.forEach((id) => waiting.delete(id));
+        });
       }
     }
   } catch {
@@ -244,10 +265,14 @@ export async function flushSession(sessionID, client, config, deps = {}) {
 export const UncoilPlugin = async ({ client } = {}, options = {}) => {
   const config = loadConfig({ options });
   if (!config.enabled || !config.apiKey) return {};
+  const live = new Set();
   return {
     event: async ({ event }) => {
+      const info = event?.type === "message.updated" ? event.properties?.info : undefined;
+      // A new reply is first seen unfinished. One that is finished at first sight is a copy, from a forked session.
+      if (info?.role === "assistant" && !info.time?.completed) live.add(info.id);
       if (event?.type === "session.idle" && event.properties?.sessionID) {
-        await flushSession(event.properties.sessionID, client, config);
+        await flushSession(event.properties.sessionID, client, config, { live });
       }
     },
   };
