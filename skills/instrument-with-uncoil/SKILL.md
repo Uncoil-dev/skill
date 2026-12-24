@@ -29,7 +29,7 @@ Fetch the current guide before writing code: `https://www.uncoil.dev/docs/typesc
 Run `npx @uncoil.dev/sdk login`. It prints a web address and a short code; show both to the user and wait for the command to finish. The user signs in, picks or creates a project, and the command saves `UNCOIL_API_KEY` and `UNCOIL_PROJECT_ID` to `.env.local`.
 
 - Never ask the user to paste a key. Never invent or hard-code one.
-- Use `--no-browser` when no browser is available and `--region us` for US data storage.
+- Use `--no-browser` when no browser is available.
 - Check that `.env.local` is in `.gitignore`. Do not print or commit it.
 - Plain Node does not read `.env.local` by itself: use `node --env-file=.env.local <file>`. Python needs python-dotenv or exported variables.
 
@@ -63,4 +63,4 @@ Rules:
 
 If the run is missing, split into several runs, or has no tool steps, go back to section 4. If it still does not show after a minute, use the `debug-uncoil-traces` skill.
 
-Then tell the user which files changed, the name of the run you found, and where to look: the project's Tracing page in the dashboard (`https://eu.cloud.uncoil.dev/dashboard` for EU, the US host for US). If the run was not found, say plainly that setup is not finished and why.
+Then tell the user which files changed, the name of the run you found, and where to look: the project's Tracing page in the dashboard (`https://eu.cloud.uncoil.dev/dashboard`). If the run was not found, say plainly that setup is not finished and why.

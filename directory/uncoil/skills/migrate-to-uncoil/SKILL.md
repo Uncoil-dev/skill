@@ -26,7 +26,7 @@ Search the code and config for the old tool's package imports, environment varia
 
 Use the `instrument-with-uncoil` skill for sign-in, install and first trace.
 
-- **OpenTelemetry:** keep the exporter and change only the destination to `https://eu.cloud.uncoil.dev/api/otel` (OTLP HTTP JSON) with the project API key as the bearer token. Use the US host for US projects. Confirm the exact headers in the integrations page.
+- **OpenTelemetry:** keep the exporter and change only the destination to `https://eu.cloud.uncoil.dev/api/otel` (OTLP HTTP JSON) with the project API key as the bearer token. Confirm the exact headers in the integrations page.
 - **LangChain / LangGraph:** keep the graph code, replace the old callback with `UncoilLangGraphHandler` / `uncoil.langgraph_callback()`.
 - **A gateway such as Helicone:** keep routing and fallbacks; remove only the logging that Uncoil replaces.
 
