@@ -230,8 +230,8 @@ function changeState(file, change) {
 }
 
 /**
- * Sends the finished replies of one session that were not sent yet. Never throws. `deps.live` holds the ids of the replies
- * made while this plugin was running. An older reply only goes out when it is in the state file as waiting: otherwise it
+ * Sends the finished replies of one session that were not sent yet. Never throws. `deps.live` says per reply made
+ * while this plugin was running whether that was with "full" or "redacted" text. An older reply only goes out when it is in the state file as waiting: otherwise it
  * may have been made while tracing was off, so it is not sent.
  */
 export async function flushSession(sessionID, client, config, deps = {}) {
@@ -241,8 +241,8 @@ export async function flushSession(sessionID, client, config, deps = {}) {
     if (!Array.isArray(messages)) return;
     const { sent, waiting } = loadState(config.stateFile);
     const contentFor = (ids) => {
-      const made = ids.map((id) => waiting.get(id) ?? (deps.live?.has(id) ? config.content : undefined));
-      if (!made.every(Boolean)) return undefined;
+      const made = ids.map((id) => waiting.get(id) ?? deps.live?.get(id));
+      if (!made.every((content) => content && content !== "off")) return undefined;
       return [...made, config.content].every((content) => content === "full") ? "full" : "redacted";
     };
     for (const run of buildSpans(sessionID, messages, config, contentFor)) {
@@ -263,15 +263,23 @@ export async function flushSession(sessionID, client, config, deps = {}) {
 }
 
 export const UncoilPlugin = async ({ client } = {}, options = {}) => {
-  const config = loadConfig({ options });
-  if (!config.enabled || !config.apiKey) return {};
-  const live = new Set();
+  const on = (config) => config.enabled && Boolean(config.apiKey);
+  if (!on(loadConfig({ options }))) return {};
+  const live = new Map();
   return {
     event: async ({ event }) => {
       const info = event?.type === "message.updated" ? event.properties?.info : undefined;
-      // A new reply is first seen unfinished. One that is finished at first sight is a copy, from a forked session.
-      if (info?.role === "assistant" && !info.time?.completed) live.add(info.id);
-      if (event?.type === "session.idle" && event.properties?.sessionID) {
+      const idle = event?.type === "session.idle" && event.properties?.sessionID;
+      if (info?.role !== "assistant" && !idle) return;
+      // Read again each time, so switching off or hiding text counts at once, also while OpenCode stays open.
+      const config = loadConfig({ options });
+      if (info) {
+        const before = live.get(info.id);
+        // A new reply is first seen unfinished. One that is finished at first sight is a copy, from a forked session.
+        if (!before && info.time?.completed) return;
+        // A reply keeps the strictest setting it was made with.
+        live.set(info.id, !on(config) || before === "off" ? "off" : before === "redacted" ? before : config.content);
+      } else if (on(config)) {
         await flushSession(event.properties.sessionID, client, config, { live });
       }
     },

@@ -29,7 +29,7 @@ Environment variables, or `~/.config/opencode/uncoil.json`:
 | --- | --- | --- |
 | `apiKey` | `UNCOIL_API_KEY` | none (nothing is sent) |
 | `host` / `region` | `UNCOIL_HOST` / `UNCOIL_REGION` | the region of your key (`eu` or `us`) |
-| `enabled` | `UNCOIL_OPENCODE_ENABLED` | `true`; set `false` to switch off. A reply made while it is off is never sent |
+| `enabled` | `UNCOIL_OPENCODE_ENABLED` | `true`; set `false` to switch off. A reply made while it is off is never sent. Switching off works at once; after starting OpenCode with it off, restart to switch it on |
 | `environment` | `UNCOIL_ENVIRONMENT` | none |
 | `userId` | `UNCOIL_USER_ID` | none |
 | `tags` | none | none |

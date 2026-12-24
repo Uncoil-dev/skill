@@ -42,7 +42,7 @@ test("session.idle sends the new replies once", async () => {
   const fetchImpl = async (_url, init) => (calls.push(JSON.parse(init.body)), { ok: true, status: 200 });
   const client = { session: { messages: async () => ({ data: messages }) } };
   const cfg = config();
-  const live = new Set(["a1"]);
+  const live = new Map([["a1", "full"]]);
   await flushSession("s1", client, cfg, { fetchImpl, live });
   assert.equal(calls.length, 4);
   await flushSession("s1", client, cfg, { fetchImpl, live });
@@ -83,7 +83,17 @@ test("a reply is only sent when it was made with tracing on, and never with more
     status = 400;
     await say(await start({ UNCOIL_OPENCODE_CONTENT: "redacted" }), "hidden");
     status = 200;
-    await say(await start({}), "last");
+    const open = await start({});
+    await say(open, "last");
+    // Settings changed while OpenCode stays open.
+    process.env.UNCOIL_OPENCODE_ENABLED = "false";
+    await say(open, "off-later");
+    Object.assign(process.env, { UNCOIL_OPENCODE_ENABLED: "true", UNCOIL_OPENCODE_CONTENT: "redacted" });
+    status = 400;
+    await say(open, "hidden-later");
+    status = 200;
+    process.env.UNCOIL_OPENCODE_CONTENT = "full";
+    await say(open, "end");
   } finally {
     globalThis.fetch = fetchBefore;
     for (const name of ["HOME", "USERPROFILE", "UNCOIL_API_KEY", "UNCOIL_OPENCODE_ENABLED", "UNCOIL_OPENCODE_CONTENT"]) {
@@ -93,7 +103,7 @@ test("a reply is only sent when it was made with tracing on, and never with more
   }
   const sent = bodies.join("\n");
   assert.ok(!/(prompt|model)-off/.test(sent), "nothing of the reply made while tracing was off");
-  assert.ok(sent.includes("prompt-on") && sent.includes("prompt-last"));
+  assert.ok(["on", "last", "end"].every((name) => sent.includes(`prompt-${name}`)));
   assert.ok(sent.includes("model-hidden") && !sent.includes("prompt-hidden"), "a reply made with hidden text stays hidden");
 });
 
