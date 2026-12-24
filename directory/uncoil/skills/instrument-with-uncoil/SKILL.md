@@ -19,7 +19,7 @@ Take names and options from the `typescript` or `python` page and the `provider-
 Tell the user which package you add before you add it. Both are published by Uncoil, with install steps at `https://www.uncoil.dev/docs/quickstart`.
 
 - TypeScript/JavaScript: `@uncoil.dev/sdk` with the project's own package manager. Node.js is required.
-- Python: `uncoil-sdk` with the project's own package manager. For providers add extras, for example `uncoil-sdk[openai,anthropic,langgraph]`.
+- Python: `uncoil-sdk` with the project's own package manager. For providers add extras, for example `uncoil-sdk[login,openai,anthropic,langgraph]`. Always include `login`: the sign-in in step 3 needs it.
 
 ## 3. Sign in
 
@@ -28,7 +28,7 @@ Run `node_modules/.bin/uncoil login` (Python: `uncoil login`). That is the comma
 - Never ask the user to paste a key. Never invent or hard-code one.
 - Use `--no-browser` when no browser is available.
 - Check that `.env.local` is in `.gitignore`. Do not print or commit it.
-- Plain Node does not read `.env.local` by itself: use `node --env-file=.env.local <file>`. Python needs python-dotenv or exported variables.
+- The SDKs read their own `UNCOIL_` lines from `.env.local`. Other keys in that file, such as the model key, still have to be loaded by the project: `node --env-file=.env.local <file>` in plain Node, python-dotenv or exported variables in Python.
 
 ## 4. Add tracing, with the smallest change that works
 
@@ -50,14 +50,14 @@ Rules:
 - Step `type` is one of `agent`, `llm`, `tool`, `retrieval`, `span`.
 - Use either provider wrappers or framework callbacks for a given model call, never both.
 - Cost stays zero until a rate card is supplied (`calculateCost` / `calculate_cost`). Offer to add one with the user's own prices; never guess them.
-- For steps with sensitive input or output set `captureInput: false` / `capture_input=False`.
+- Set `UNCOIL_CAPTURE_CONTENT=false` where the agent runs to leave out all message and tool text. For single steps, `captureInput: false` works on the wrappers and framework tracers, and in Python `capture_input=False` works on `observe`. A TypeScript `span` has no such option: leave the sensitive value out of what you pass it.
 - Do not add tracing twice, and do not change unrelated code.
 
 ## 5. Verify
 
 1. Run the agent once for real, on a task that uses a tool. Ask first if that could send a message, spend money or change live data.
 2. Run `node_modules/.bin/uncoil doctor` (Python: `uncoil doctor`). It checks the key, region and network and sends one test trace. If a line fails, fix the cause and run it again. If it says the key and project do not match, repeat step 3 in this folder. The test trace is not the user's agent, so a pass is not the finish.
-3. Run `node_modules/.bin/uncoil runs --since 30m --json` (Python: `uncoil runs --since 30m --json`). Setup is done only when the run you just made is there as one run and its `spanCount` covers its model and tool calls.
+3. Run `node_modules/.bin/uncoil runs --json` (Python: `uncoil runs --json`). It lists the newest runs of the last 24 hours. Setup is done only when the run you just made is there as one run and its `spanCount` covers its model and tool calls.
 
 If the run is missing, split into several runs, or has no tool steps, go back to section 4. If it still does not show after a minute, use the `debug-uncoil-traces` skill.
 

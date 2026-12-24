@@ -20,7 +20,7 @@ The `troubleshooting` page (with `read_doc` from the `uncoil-docs` server) lists
 
 | Symptom | Look at |
 | --- | --- |
-| Nothing appears | `UNCOIL_API_KEY` missing in the environment where the agent really runs (the SDK warns `UNCOIL_API_KEY is not set`; Python raises `ValueError`). |
+| Nothing appears | `UNCOIL_API_KEY` missing in the environment where the agent really runs (both SDKs then warn `No Uncoil API key was found`). |
 | `Uncoil API key region mismatch` | Key and `region` / `UNCOIL_REGION` disagree. Keys without a region marker count as EU. |
 | `Uncoil rejected the API key` (401) or `not allowed to send data` (403) | Wrong or revoked key, or a key from another project than the one being viewed. |
 | `Could not reach Uncoil` | Network, firewall or proxy. Check `host` / `UNCOIL_HOST`; a bad value fails with `bad_host`. |
@@ -31,7 +31,7 @@ The `troubleshooting` page (with `read_doc` from the `uncoil-docs` server) lists
 | `Uncoil is receiving too much data` (429) | Lower volume with `sampleRate`, or upgrade the plan. Spans sent at that moment are lost. |
 | Cost is 0 | Expected until the code passes `calculateCost` / `calculate_cost` or `costUsd`. Uncoil never guesses prices. |
 | A model call twice | Two recording paths on one call: wrapper plus framework callbacks, or wrapper plus manual `llmCall`. Keep one. |
-| Input or output cut off or redacted | By design: 10,000 character cap and secret removal. Use `captureInput` / `captureOutput` set to false for less. |
+| Input or output cut off or redacted | By design: 10,000 character cap and secret removal. Set `UNCOIL_CAPTURE_CONTENT=false` to leave out all message and tool text. |
 
 To see failures in the agent's own logs, pass `onError` to receive ingestion problems in code instead of a console warning.
 

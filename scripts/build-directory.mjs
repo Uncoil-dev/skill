@@ -53,7 +53,7 @@ const edits = [
   ["instrument-with-uncoil", "Run `npx @uncoil.dev/sdk login`.", "Run `node_modules/.bin/uncoil login` (Python: `uncoil login`). That is the command of the SDK you just installed in the project, so nothing is downloaded. If the project keeps its packages somewhere else, run `uncoil` the way the project runs its other tools."],
   ["instrument-with-uncoil", "with the project's own tool (pip, uv, poetry)", "with the project's own package manager"],
   ["instrument-with-uncoil", "Run `npx @uncoil.dev/sdk doctor` (Python: `uncoil doctor`).", "Run `node_modules/.bin/uncoil doctor` (Python: `uncoil doctor`)."],
-  ["instrument-with-uncoil", "Run `npx @uncoil.dev/sdk runs --since 30m --json`", "Run `node_modules/.bin/uncoil runs --since 30m --json`"],
+  ["instrument-with-uncoil", "Run `npx @uncoil.dev/sdk runs --json`", "Run `node_modules/.bin/uncoil runs --json`"],
   ["manage-prompts-with-uncoil", "Fetch `https://www.uncoil.dev/docs/prompts.md` (use `search_docs` if the page is named differently) before writing code.", `Take names and options from the \`prompts\` page (${docs}).`],
   ["manage-prompts-with-uncoil", "check `https://www.uncoil.dev/docs/python.md`", "check the `python` page"],
   ["debug-uncoil-traces", "## 0. Fetch the current guide\n\n`https://www.uncoil.dev/docs/troubleshooting.md` is the source of truth for messages and fixes. Read it first; the list below is a map, not a replacement.", `## 0. Look up the message\n\nThe \`troubleshooting\` page (${docs}) lists every message and its cause. The list below is shorter.`],
