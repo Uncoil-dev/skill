@@ -1,7 +1,7 @@
 {
   "name": "uncoil",
   "description": "Add Uncoil tracing to AI agents, find why runs failed, cut cost, and move over from another tracing tool. Includes the Uncoil docs and trace servers.",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "author": {
     "name": "Uncoil",
     "url": "https://www.uncoil.dev"

@@ -16,7 +16,7 @@ Fetch these as Markdown first: `https://www.uncoil.dev/docs/costs.md`, `https://
 
 ## 1. Check that cost is recorded
 
-Uncoil never guesses prices. If cost shows as 0, the code has no rate card yet. Add `calculateCost` / `calculate_cost` (wrapped provider clients) or pass `costUsd` / `cost_usd` with `step.set` on the model span, using the provider's current published rates. Ask the user for the rates or read them from the provider's price page; do not invent them. If cost is still 0 after that, use the `debug-uncoil-traces` skill.
+Uncoil prices well-known models at public list prices and never guesses the others. If cost shows as 0, first check that the model step has its model name and token counts. If it does, the model has no list price: add one under Model Definitions in the project's settings, or pass `costUsd` / `cost_usd` with `step.set` on the model span, using the provider's current published rates. Ask the user for the rates or read them from the provider's price page; do not invent them. If cost is still 0 after that, use the `debug-uncoil-traces` skill.
 
 ## 2. Get the numbers
 

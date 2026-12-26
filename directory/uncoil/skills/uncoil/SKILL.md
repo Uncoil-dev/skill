@@ -14,7 +14,7 @@ Uncoil records every model call and tool call of an AI agent as one trace, with 
 2. **Use the real package names.** JavaScript and TypeScript: `@uncoil.dev/sdk`. Python: `uncoil-sdk`, which the code imports as `uncoil`. The Python package that is itself called `uncoil` is an unrelated tool by another author, so do not install that one.
 3. **Keys stay on the server.** The key is `UNCOIL_API_KEY`, set where the agent runs. Never put it in browser code, never print it, never ask the user to paste it into chat. The user signs in with `node_modules/.bin/uncoil login` once the SDK is a dependency of the project, and the command writes it to `.env.local`.
 4. **A key belongs to one region**, and only the EU is open today. If the region and the key disagree, the client refuses to start.
-5. **Cost is never guessed.** Provider wrappers store token usage and leave cost at zero until the code supplies a rate card (`calculateCost` / `calculate_cost`). Never invent prices.
+5. **Cost is never guessed.** Uncoil prices well-known models at public list prices from the model name and token counts. Other models need a price in the project's settings (Model Definitions) or in code (`calculateCost` / `calculate_cost`). Never invent prices.
 6. **Record each call once.** A wrapped provider client plus framework callbacks, or a wrapper plus a manual `llmCall`, records the call twice.
 7. **Tracing must never break the agent.** The SDKs swallow delivery errors. Do not add code that makes the agent wait on or fail because of telemetry.
 8. **Ask before sending real user data.** Inputs and outputs are capped at 10,000 characters and obvious secrets are removed, but that is a safety net. Offer `UNCOIL_CAPTURE_CONTENT=false`, which leaves out all message and tool text.

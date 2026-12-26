@@ -39,7 +39,7 @@ Use only the paths that are documented. Do not invent import endpoints or SDK ca
    - `createdAt` is the original time, as an ISO 8601 string. Never use the import time.
    - `spanId` and `runId` are stable ids derived from the old record id (for example a hash). Running the import twice must not create duplicates.
    - Keep a run's spans under one `runId`, with `parentSpanId` for tool calls under their model call.
-   - Copy model name, token counts, latency and errors as they were. Leave cost at zero unless the user supplies a rate card. Do not invent prices.
+   - Copy model name, token counts, latency and errors as they were. Uncoil prices well-known models from the model name and tokens. Do not invent a price for the others.
    - Add a tag such as `imported` and the old tool's name, so imported runs can be filtered out.
 3. **Redaction still applies.** Inputs and outputs are capped and obvious secrets removed. Ask before sending real user data, and offer to leave inputs out.
 4. **Mind the plan's retention.** Uncoil keeps the `createdAt` you send (it only checks that it is a valid ISO date), so runs show on their original dates. A nightly job then deletes data older than the project's plan keeps (7, 30 or 90 days, by plan). Imported runs older than that are removed the next night. Check the project's plan first and tell the user which part of the history will survive.
@@ -49,7 +49,7 @@ Use only the paths that are documented. Do not invent import endpoints or SDK ca
 
 ## 5. Compare
 
-Run the agent and check in the dashboard that each run shows model calls, tool calls, cost and errors. Cost will read zero until a rate card is supplied. After about a week of matching results, remove the old tool's code, keys and variables in a separate change.
+Run the agent and check in the dashboard that each run shows model calls, tool calls, cost and errors. Cost reads zero for a model without a public list price until the user adds one under Model Definitions in the project's settings. After about a week of matching results, remove the old tool's code, keys and variables in a separate change.
 
 ## 6. Report
 

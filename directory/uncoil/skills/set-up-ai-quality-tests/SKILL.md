@@ -79,7 +79,7 @@ Write one script, for example `quality/run.ts` or `quality/run.py`, that:
 
 Run cases with small concurrency to stay under rate limits. Never run the script against production data stores or send real customer messages. Ask before running if the dataset would call paid tools or send email.
 
-Run the baseline (current prompt and model) and the candidate on the same dataset, then compare score, cost and latency side by side. Cost is zero until the code supplies a rate card; never invent prices.
+Run the baseline (current prompt and model) and the candidate on the same dataset, then compare score, cost and latency side by side. Cost is zero for a model without a known price; never invent one.
 
 ## 4. Write the pass bar
 
