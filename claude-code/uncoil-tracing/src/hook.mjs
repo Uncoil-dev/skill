@@ -68,25 +68,25 @@ function stoppedTurn(turns, handled, reply) {
 /**
  * The setting to send a turn with, or a subagent's step when `item` is given: the strictest of its own turn and the turn
  * that started its run. Background work can end under another setting than it began with, and its notice repeats the result.
- * So for those the turns made meanwhile count too, and for a step also the notice that came after it.
+ * So for those, and for a reply that goes on after a notice, the turns made meanwhile count too. For a step the notice that
+ * came after it counts as well.
  */
 function turnContent(turns, file, now) {
   const known = readContent(file);
   const contentFor = contentOf(file, now);
   const own = (turn) => contentFor(turn.id, turn.promptId);
-  const isKnown = (turn) => known.has(turn.id) || known.has(turn.promptId);
   return (turn, item) => {
     const starter = turn.follows ?? turn;
     const counted = [own(starter), own(turn)];
     if (turn.notice === "unmatched") {
-      // Which turn started the work is not known, so its text stays hidden, and nothing is sent when tracing was off before.
-      counted.push("redacted", ...turns.slice(0, turns.indexOf(turn)).filter(isKnown).map(own));
+      // Which turn started the work is not known, so its text stays hidden. Nothing is sent when tracing was or may have been off before.
+      counted.push("redacted", ...turns.slice(0, turns.indexOf(turn)).map(own));
     }
     if (item || turn.notice) {
       const end = item ? ((item.call ?? item.tool).endedAt ?? Infinity) : turn.startedAt;
       for (const other of turns.slice(turns.indexOf(starter) + 1)) {
         const meanwhile = (other.startedAt ?? 0) <= end || (item && other.notice && other.follows === starter);
-        if (meanwhile && isKnown(other)) counted.push(own(other));
+        if (meanwhile && (known.has(other.id) || known.has(other.promptId))) counted.push(own(other));
       }
     }
     return STRICTEST.find((content) => counted.includes(content));
