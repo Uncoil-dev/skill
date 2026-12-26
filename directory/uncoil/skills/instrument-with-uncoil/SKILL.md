@@ -12,30 +12,37 @@ Work in this order. Stop and tell the user if a step fails.
 
 Find the language (TypeScript/JavaScript or Python), the package manager, and the model SDK or framework in use: `openai`, `@anthropic-ai/sdk`, Vercel AI SDK, LangChain/LangGraph, or none. Find the single place where one agent run starts (request handler, queue worker, `main`). Tell the user what you found in one line.
 
-Fetch the current guide before writing code: `https://www.uncoil.dev/docs/typescript.md` or `https://www.uncoil.dev/docs/python.md`, and `https://www.uncoil.dev/docs/provider-integrations.md`.
+Take names and options from the `typescript` or `python` page and the `provider-integrations` page (with `read_doc` from the `uncoil-docs` server), not from memory.
 
 ## 2. Install
 
+Tell the user which package you add before you add it. Both are published by Uncoil, with install steps at `https://www.uncoil.dev/docs/quickstart`.
+
 - TypeScript/JavaScript: `@uncoil.dev/sdk` with the project's own package manager. Node.js is required.
-- Python: `uncoil-sdk` with the project's own tool (pip, uv, poetry). For providers add extras, for example `uncoil-sdk[openai,anthropic,langgraph]`.
+- Python: `uncoil-sdk[login]` with the project's own package manager, inside the project's virtual environment. Create the environment if there is none. Add `uncoil-sdk` to `requirements.txt` or `pyproject.toml`; only sign-in needs the `login` extra. For providers add extras, for example `uncoil-sdk[login,openai,anthropic,langgraph]`.
 
 ## 3. Sign in
 
-Run `npx @uncoil.dev/sdk login`. It prints a web address and a short code; show both to the user and wait for the command to finish. The user signs in, picks or creates a project, and the command saves `UNCOIL_API_KEY` and `UNCOIL_PROJECT_ID` to `.env.local`.
+Run `node_modules/.bin/uncoil login` (Python: `uncoil login`). That is the command of the SDK you just installed in the project, so nothing is downloaded. If the project keeps its packages somewhere else, run `uncoil` the way the project runs its other tools. It prints a web address and a short code, then waits for the user for up to 10 minutes. Run it in the background, show the address and code to the user, and go on when the command has finished. The user signs in, picks or creates a project, and the command saves `UNCOIL_API_KEY` and `UNCOIL_PROJECT_ID` to `.env.local`.
 
 - Never ask the user to paste a key. Never invent or hard-code one.
-- Use `--no-browser` when no browser is available and `--region us` for US data storage.
+- Use `--no-browser` when no browser is available.
 - Check that `.env.local` is in `.gitignore`. Do not print or commit it.
-- Plain Node does not read `.env.local` by itself: use `node --env-file=.env.local <file>`. Python needs python-dotenv or exported variables.
+- The SDKs read their own `UNCOIL_` lines from `.env.local`. Other keys in that file, such as the model key, still have to be loaded by the project: `node --env-file=.env.local <file>` in plain Node, python-dotenv or exported variables in Python.
 
 ## 4. Add tracing, with the smallest change that works
 
+One agent run must become one run with its tool calls. `init()` alone records each model call as its own run, and it does not see the Vercel AI SDK.
+
 | Situation | Change |
 | --- | --- |
-| TypeScript with `openai` or `@anthropic-ai/sdk` | Call `init()` once at startup, before the first model call. |
-| Vercel AI SDK | Wrap the model with `uncoilMiddleware()`. |
-| LangChain / LangGraph | Pass `callbacks: [new UncoilLangGraphHandler()]` (TypeScript) or `uncoil.langgraph_callback()` (Python). |
-| Python with OpenAI or Anthropic | `uncoil.wrap_openai(client)` / `uncoil.wrap_anthropic(client)`. |
+| TypeScript, own loop with `openai` or `@anthropic-ai/sdk` | `await init().ready` once at startup, `traceAgent(fn, { name })` around the agent function, `span(name, fn, { type: "tool", input: args })` around each tool call. |
+| Python, own loop with OpenAI or Anthropic | `uncoil.init()` once at startup, `@uncoil.trace_agent(name=...)` on the agent function, `with uncoil.span(name, type="tool", input=args) as step:` around each tool call and `step.set_output(result)` in it. |
+| Vercel AI SDK | `uncoilMiddleware()` on the model, `traceTools(tools)` on the tools, `traceAgent` around the agent function. |
+| LangChain / LangGraph | TypeScript: `callbacks: [new UncoilLangGraphHandler()]`, without `init()`. Python: `uncoil.init()`. |
+| OpenAI Agents SDK | TypeScript: `addTraceProcessor(new UncoilTracingProcessor())`, without `init()`. Python: `add_trace_processor(uncoil.openai_agents_processor())`, without `uncoil.init()`. |
+| Claude Agent SDK | One new tracer per query, without `init()`: `new UncoilClaudeAgent({ name })` (TypeScript) or `uncoil.claude_agent_tracer(name=...)` with the `uncoil-sdk[claude-agent]` extra (Python). Pass its `hooks()` in the query options and read the messages through its `watch()`. |
+| Model calls made with a plain HTTP request or another library | `init()` does not see them, so leave it out. Trace the agent function and tools as in the first two rows, and run each model call in a span with type `llm`. Set the model and tokens from the reply, or the cost is missing: `step.set({ model, inputTokens, outputTokens })` or `step.set(model=..., input_tokens=..., output_tokens=...)`. |
 | Anything else | Wrap the run entry point with `traceAgent` / `@trace_agent`, and record steps with `span` / `observe`. |
 
 Rules:
@@ -43,12 +50,21 @@ Rules:
 - One run = one traced function call. Put `traceAgent` / `@trace_agent` at the run boundary, not around every helper.
 - Step `type` is one of `agent`, `llm`, `tool`, `retrieval`, `span`.
 - Use either provider wrappers or framework callbacks for a given model call, never both.
-- Cost stays zero until a rate card is supplied (`calculateCost` / `calculate_cost`). Offer to add one with the user's own prices; never guess them.
-- For steps with sensitive input or output set `captureInput: false` / `capture_input=False`.
+- Cost needs the model name and token counts. Uncoil prices well-known models at public list prices. For another model or the user's own rates, they add a price under Model Definitions in the project's settings. Never guess a price.
+- Set `UNCOIL_CAPTURE_CONTENT=false` where the agent runs to leave out all message and tool text. For single steps, `captureInput: false` works on the wrappers and framework tracers, and in Python `capture_input=False` works on `observe`. A TypeScript `span` has no such option: leave the sensitive value out of what you pass it.
 - Do not add tracing twice, and do not change unrelated code.
 
 ## 5. Verify
 
-Run `npx @uncoil.dev/sdk doctor` (Python projects can use `uncoil-doctor`). It checks the key, region and network and sends one test trace. If it fails, read the message, fix the cause and run it again. If it says the key and project do not match, repeat step 3 in this folder.
+1. Run the agent once for real, on a task that uses a tool. Ask first if that could send a message, spend money or change live data.
+2. Run `node_modules/.bin/uncoil doctor` (Python: `uncoil doctor`). It checks the key, region and network and sends one test trace. If a line fails, fix the cause and run it again. If it says the key and project do not match, repeat step 3 in this folder. Ignore a hint to install a model library the project does not use. The test trace is not the user's agent, so a pass is not the finish.
+3. Run `node_modules/.bin/uncoil runs --json` (Python: `uncoil runs --json`). It lists the newest runs of the last 24 hours. Setup is done only when the run you just made is there as one run (check `startedAt`, older runs are listed too) and its `spanCount` covers its model and tool calls.
 
-Then run the agent once for real and tell the user: which files changed, the project name doctor printed, and where to look: the project's Tracing page in the dashboard (`https://eu.cloud.uncoil.dev/dashboard` for EU, the US host for US). If nothing shows after a minute, use the `debug-uncoil-traces` skill.
+If the run is missing, split into several runs, or has no tool steps, go back to section 4. If it still does not show after a minute, use the `debug-uncoil-traces` skill.
+
+Then tell the user which files changed, the name of the run you found, and where to look: the project's Tracing page in the dashboard (`https://eu.cloud.uncoil.dev/dashboard`). If the run was not found, say plainly that setup is not finished and why.
+
+Tell them two more things about the key, because `.env.local` stays on this computer:
+
+- `UNCOIL_API_KEY` has to be set where the app is hosted too, or the deployed agent records nothing.
+- Editors do not load `.env.local`. To let Claude read runs with the `uncoil-traces` tools, the user opens `/plugin` in Claude Code, chooses this plugin and configures its Uncoil project key.

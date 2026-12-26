@@ -2,7 +2,7 @@
 
 Attach quality signals to the run that produced an answer. They show on the trace and can be filtered.
 
-Needs: the run id, and a client created with the project id (`UNCOIL_PROJECT_ID` is written by `npx @uncoil.dev/sdk login`). Without a project id nothing is sent.
+Needs: the run id, and a client created with the project id (`UNCOIL_PROJECT_ID` is written by `node_modules/.bin/uncoil login`). Without a project id nothing is sent.
 
 ## Steps
 
@@ -36,4 +36,4 @@ client.feedback(run_id, True, kind="thumb", dedupe_key=f"{session_id}:{run_id}")
 client.score(run_id, "followed_policy", True, data_type="boolean")
 ```
 
-Confirm option names against `https://www.uncoil.dev/docs/feedback-and-scores.md` before writing code.
+Confirm option names on the `feedback-and-scores` page (with `read_doc` from the `uncoil-docs` server) before writing code.

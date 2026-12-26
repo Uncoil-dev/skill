@@ -8,7 +8,7 @@ description: >-
 
 Uncoil keeps prompts as named, numbered versions. A label such as `production` points at one version. The app asks Uncoil for the version behind a label when it runs, so moving the label changes the app with no deploy.
 
-Start with the `uncoil` skill rules. Fetch `https://www.uncoil.dev/docs/prompts.md` (use `search_docs` if the page is named differently) before writing code. Tracing must already work; if it does not, use `instrument-with-uncoil` first.
+Start with the `uncoil` skill rules. Take names and options from the `prompts` page (with `read_doc` from the `uncoil-docs` server). Tracing must already work; if it does not, use `instrument-with-uncoil` first.
 
 ## What Uncoil does and does not do
 
@@ -60,7 +60,7 @@ Rules:
 
 ## 5. Link runs to the version
 
-In TypeScript, pass `promptVersionId: resolved.version.id` in the `llmCall` data (or the span data of the call that used the prompt) so the dashboard can group runs by version. For Python, check `https://www.uncoil.dev/docs/python.md` for a matching argument; if the SDK has none, say so and skip linking rather than inventing a parameter. Record each call once (see the `uncoil` skill).
+In TypeScript, pass `promptVersionId: resolved.version.id` in the `llmCall` data (or the span data of the call that used the prompt) so the dashboard can group runs by version. For Python, check the `python` page for a matching argument; if the SDK has none, say so and skip linking rather than inventing a parameter. Record each call once (see the `uncoil` skill).
 
 ## 6. Verify
 

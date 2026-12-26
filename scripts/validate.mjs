@@ -44,6 +44,7 @@ for (const key of ["name", "version", "description", "hooks"]) {
 const codexMarket = json(".agents/plugins/marketplace.json");
 if (!(codexMarket.plugins ?? []).some((entry) => entry.name === codex.name)) fail("codex marketplace.json: plugin is not listed");
 if (!existsSync(join(root, "codex/uncoil", codex.hooks ?? "missing"))) fail("codex plugin: hooks file not found");
+else for (const name of ["UserPromptSubmit", "Stop"]) if (!json(join("codex/uncoil", codex.hooks)).hooks?.[name]?.[0]?.hooks?.[0]?.command?.includes("${PLUGIN_ROOT}/src/hook.mjs")) fail(`codex plugin: ${name} hook must run src/hook.mjs`);
 
 const tracing = json("claude-code/uncoil-tracing/.claude-plugin/plugin.json");
 for (const key of ["name", "version", "description"]) {
@@ -52,7 +53,14 @@ for (const key of ["name", "version", "description"]) {
 const tracingListed = (market.plugins ?? []).find((entry) => entry.name === tracing.name);
 if (tracingListed?.source !== "./claude-code/uncoil-tracing") fail("marketplace.json: tracing plugin is not listed with its folder");
 const tracingHooks = json("claude-code/uncoil-tracing/hooks/hooks.json");
-if (!tracingHooks.hooks?.Stop?.[0]?.hooks?.[0]?.command?.includes("${CLAUDE_PLUGIN_ROOT}/src/hook.mjs")) fail("claude-code tracing: Stop hook must run src/hook.mjs");
+for (const name of ["UserPromptSubmit", "Stop"]) if (!tracingHooks.hooks?.[name]?.[0]?.hooks?.[0]?.command?.includes("${CLAUDE_PLUGIN_ROOT}/src/hook.mjs")) fail(`claude-code tracing: ${name} hook must run src/hook.mjs`);
+
+if (readFileSync(join(root, "claude-code/uncoil-tracing/src/content.mjs"), "utf8") !== readFileSync(join(root, "codex/uncoil/src/content.mjs"), "utf8")) {
+  fail("codex/uncoil/src/content.mjs must be a copy of claude-code/uncoil-tracing/src/content.mjs");
+}
+if (readFileSync(join(root, "claude-code/uncoil-tracing/src/parse.mjs"), "utf8") !== readFileSync(join(root, "spend/src/claude-session.mjs"), "utf8")) {
+  fail("spend/src/claude-session.mjs must be a copy of claude-code/uncoil-tracing/src/parse.mjs");
+}
 
 const antigravity = json(".antigravity-plugin/plugin.json");
 for (const key of ["name", "displayName", "description", "version", "logo", "suggestedPrompts", "author"]) {

@@ -8,7 +8,7 @@ description: >-
 
 A judge is only useful when it agrees with people on the cases that matter. Do not ship a judge on a hunch. Label first, measure agreement, fix the rubric, measure again, then switch it on.
 
-Read `https://www.uncoil.dev/docs/feedback-and-scores.md` and `https://www.uncoil.dev/docs/evaluation.md` first. Option names come from there, not from memory.
+Take option names from the `feedback-and-scores` and `evaluation` pages (with `read_doc` from the `uncoil-docs` server), not from memory.
 
 ## Ground rules
 

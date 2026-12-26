@@ -10,11 +10,11 @@ Goal: a short list of changes, each with a real before and after number. Never p
 
 ## 0. Read the current guides
 
-Fetch these as Markdown first: `https://www.uncoil.dev/docs/costs.md`, `https://www.uncoil.dev/docs/prompt-caching.md`, `https://www.uncoil.dev/docs/evaluation.md`.
+Names and options are on the `costs`, `prompt-caching` and `evaluation` pages (with `read_doc` from the `uncoil-docs` server).
 
 ## 1. Check that cost is recorded
 
-Uncoil never guesses prices. If cost shows as 0, the code has no rate card yet. Add `calculateCost` / `calculate_cost` (wrapped provider clients) or pass `costUsd` / `cost_usd` with `step.set` on the model span, using the provider's current published rates. Ask the user for the rates or read them from the provider's price page; do not invent them. If cost is still 0 after that, use the `debug-uncoil-traces` skill.
+Uncoil prices well-known models at public list prices and never guesses the others. If cost shows as 0, first check that the model step has its model name and token counts. If it does, the model has no list price: add one under Model Definitions in the project's settings, or pass `costUsd` / `cost_usd` with `step.set` on the model span, using the provider's current published rates. Ask the user for the rates or read them from the provider's price page; do not invent them. If cost is still 0 after that, use the `debug-uncoil-traces` skill.
 
 ## 2. Get the numbers
 
@@ -25,7 +25,7 @@ Traces are read in the dashboard, not through project keys. Ask the user to open
 - average latency
 - the five most expensive runs
 
-A screenshot or a copied table is enough. Do not invent API calls for reading traces. If the user wants a copy of the data, see `https://www.uncoil.dev/docs/export.md`.
+A screenshot or a copied table is enough. Do not invent API calls for reading traces. If the user wants a copy of the data, see the `export` page.
 
 ## 3. Find the biggest lever
 
@@ -44,7 +44,7 @@ Sort by total cost, not by price per call. A cheap step called often can cost mo
 
 A cheaper run that is wrong is not a saving. Before any change reaches production:
 
-1. Run the old and the new version on the same inputs, ideally a dataset built from real traces (`https://www.uncoil.dev/docs/datasets.md`).
+1. Run the old and the new version on the same inputs, ideally a dataset built from real traces (see the `datasets` page).
 2. Compare quality signals, cost, latency and failures side by side (`evaluation`).
 3. If the prompt changed, record `promptVersionId` so the trace viewer can compare runs by version.
 

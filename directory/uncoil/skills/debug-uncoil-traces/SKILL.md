@@ -8,19 +8,19 @@ description: >-
 
 Start with facts, not guesses. Work through the checks in order and stop at the first one that explains the symptom.
 
-## 0. Fetch the current guide
+## 0. Look up the message
 
-`https://www.uncoil.dev/docs/troubleshooting.md` is the source of truth for messages and fixes. Read it first; the list below is a map, not a replacement.
+The `troubleshooting` page (with `read_doc` from the `uncoil-docs` server) lists every message and its cause. The list below is shorter.
 
 ## 1. Run the doctor
 
-`npx @uncoil.dev/sdk doctor` (Python: `uncoil-doctor`). Add `--no-send` to skip the test trace. It checks the key, region, host and network, and names the project the key belongs to. Exit code 1 means a check failed; fix that before anything else. Run it from the folder where the agent runs, because each folder has its own key.
+`node_modules/.bin/uncoil doctor` (Python: `uncoil-doctor`). Add `--no-send` to skip the test trace. It checks the key, region, host and network, and names the project the key belongs to. Exit code 1 means a check failed; fix that before anything else. Run it from the folder where the agent runs, because each folder has its own key.
 
 ## 2. Match the symptom
 
 | Symptom | Look at |
 | --- | --- |
-| Nothing appears | `UNCOIL_API_KEY` missing in the environment where the agent really runs (the SDK warns `UNCOIL_API_KEY is not set`; Python raises `ValueError`). |
+| Nothing appears | `UNCOIL_API_KEY` missing in the environment where the agent really runs (both SDKs then warn `No Uncoil API key was found`). |
 | `Uncoil API key region mismatch` | Key and `region` / `UNCOIL_REGION` disagree. Keys without a region marker count as EU. |
 | `Uncoil rejected the API key` (401) or `not allowed to send data` (403) | Wrong or revoked key, or a key from another project than the one being viewed. |
 | `Could not reach Uncoil` | Network, firewall or proxy. Check `host` / `UNCOIL_HOST`; a bad value fails with `bad_host`. |
@@ -29,12 +29,12 @@ Start with facts, not guesses. Work through the checks in order and stop at the 
 | Steps appear but are not nested | Work is not awaited inside the `span` callback or `with` block, or runs in a detached process or queue consumer. |
 | Some runs missing | `sampleRate` / `sample_rate` below 1. Sampling is per run; errors are still kept unless `keepErrors` is false. Set it to 1 while debugging. |
 | `Uncoil is receiving too much data` (429) | Lower volume with `sampleRate`, or upgrade the plan. Spans sent at that moment are lost. |
-| Cost is 0 | Expected until the code passes `calculateCost` / `calculate_cost` or `costUsd`. Uncoil never guesses prices. |
+| Cost is 0 | The step has no model name or token counts, or the model has no public list price. Set both on the step, or add a price under Model Definitions in the project's settings. Uncoil never guesses prices. |
 | A model call twice | Two recording paths on one call: wrapper plus framework callbacks, or wrapper plus manual `llmCall`. Keep one. |
-| Input or output cut off or redacted | By design: 10,000 character cap and secret removal. Use `captureInput` / `captureOutput` set to false for less. |
+| Input or output cut off or redacted | By design: 10,000 character cap and secret removal. Set `UNCOIL_CAPTURE_CONTENT=false` to leave out all message and tool text. |
 
 To see failures in the agent's own logs, pass `onError` to receive ingestion problems in code instead of a console warning.
 
 ## 3. Report
 
-Say which check explained it, what you changed, and how you verified (for example, a doctor run that passed and the run id it printed). If the cause is outside the SDK (network policy, plan limits), say so and name who must act. Do not claim a fix works until a trace has arrived.
+Say which check explained it, what you changed, and how you verified (the run id of a run from the user's own agent; the test trace from `doctor` does not count). If the cause is outside the SDK (network policy, plan limits), say so and name who must act. Do not claim a fix works until a run from the user's own agent has arrived.

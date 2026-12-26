@@ -10,7 +10,7 @@ Goal: before any prompt or model change ships, a fixed set of cases runs, each c
 
 ## 0. Read the current guides
 
-Fetch `https://www.uncoil.dev/docs/evaluation.md`, `https://www.uncoil.dev/docs/feedback-and-scores.md` and `https://www.uncoil.dev/docs/release-gates.md`. Use only features those pages describe. Never guess dashboard button names; ask the user for a screenshot instead. Tracing must already work. If it does not, use `instrument-with-uncoil` first.
+Names and options are on the `evaluation`, `feedback-and-scores` and `release-gates` pages (with `read_doc` from the `uncoil-docs` server). Use only features those pages describe. Never guess dashboard button names; ask the user for a screenshot instead. Tracing must already work. If it does not, use `instrument-with-uncoil` first.
 
 ## 1. Find the gaps
 
@@ -29,7 +29,7 @@ Report the gaps first, then fix them in order. Do not add checks nobody asked ab
 
 ## 2. Score runs
 
-Use `client.score` for automated checks and `client.feedback` for people. Both need a client with the project id (`UNCOIL_PROJECT_ID`, written by `npx @uncoil.dev/sdk login`) and a run id from `currentRunId()` / `current_run_id()`.
+Use `client.score` for automated checks and `client.feedback` for people. Both need a client with the project id (`UNCOIL_PROJECT_ID`, written when the user signs in, see `instrument-with-uncoil`) and a run id from `currentRunId()` / `current_run_id()`.
 
 Pick two to four scores. Each must answer one real question:
 
@@ -69,9 +69,9 @@ Confirm option names in the feedback page before writing code. Scoring never thr
 
 ## 3. Run the dataset
 
-Write one script, for example `evals/run.ts` or `evals/run.py`, that:
+Write one script, for example `quality/run.ts` or `quality/run.py`, that:
 
-1. Reads `evals/dataset.jsonl`.
+1. Reads `quality/dataset.jsonl`.
 2. Calls the traced agent for each case, with `environment` set to `eval` and `release` set to the candidate version, so the runs can be filtered apart from production.
 3. Applies the checks from step 2 and keeps the results in memory.
 4. Prints a table: case id, each score, pass or fail, cost and time.
@@ -79,11 +79,11 @@ Write one script, for example `evals/run.ts` or `evals/run.py`, that:
 
 Run cases with small concurrency to stay under rate limits. Never run the script against production data stores or send real customer messages. Ask before running if the dataset would call paid tools or send email.
 
-Run the baseline (current prompt and model) and the candidate on the same dataset, then compare score, cost and latency side by side. Cost is zero until the code supplies a rate card; never invent prices.
+Run the baseline (current prompt and model) and the candidate on the same dataset, then compare score, cost and latency side by side. Cost is zero for a model without a known price; never invent one.
 
 ## 4. Write the pass bar
 
-Put it in `evals/README.md` where the team will see it:
+Put it in `quality/README.md` where the team will see it:
 
 - Which dataset version and which scores.
 - Minimum pass rate per score. Start at the baseline result, not at a hopeful number.

@@ -10,7 +10,7 @@ Goal: a prompt change that is based on real failures, tested before release and 
 
 ## 0. Read the current guides
 
-Fetch as Markdown: `https://www.uncoil.dev/docs/prompts.md`, `https://www.uncoil.dev/docs/playground.md`, `https://www.uncoil.dev/docs/datasets.md`, `https://www.uncoil.dev/docs/evaluation.md`.
+Names and options are on the `prompts`, `playground`, `datasets` and `evaluation` pages (with `read_doc` from the `uncoil-docs` server).
 
 ## 1. Start from evidence
 
@@ -62,7 +62,7 @@ Notes:
 - Prompt responses are cached for 60 seconds by default. Use `cacheTtlMs: 0` (`cache_ttl_seconds=0`) in development to see edits at once.
 - Use development, staging and production labels. Promote by moving the label.
 - Give a `fallback` when the agent must work even if the prompt service cannot be reached.
-- Confirm option names against `https://www.uncoil.dev/docs/prompts.md` before writing code.
+- Confirm option names on the `prompts` page before writing code.
 
 ## 5. Check after release
 
