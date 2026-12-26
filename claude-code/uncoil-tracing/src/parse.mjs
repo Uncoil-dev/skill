@@ -201,9 +201,12 @@ export function parseTranscript(text, agents = []) {
       const next = { ...newTurn(line.uuid ?? `turn-${turns.length + 1}`, at, prompt), promptId: line.turnPromptId ?? line.promptId };
       if (turn && isNotice(line)) {
         const toolId = /<tool-use-id>([^<]+)</.exec(prompt)?.[1];
-        const starter = turns.find((t) => t.tools.some((tool) => tool.id === toolId)) ?? turn;
-        next.follows = starter.follows ?? starter;
-        next.notice = true;
+        // A subagent that went on after work of its own is named only by its task id, which is the subagent's id.
+        const taskId = /<task-id>([^<]+)</.exec(prompt)?.[1];
+        const startedBy = (matches) => turns.find((t) => t.tools.some(matches));
+        const starter = (toolId && startedBy((tool) => tool.id === toolId)) || (taskId && startedBy((tool) => tool.agentId === taskId));
+        next.follows = (starter || turn).follows ?? (starter || turn);
+        next.notice = starter ? "matched" : "unmatched";
       }
       turn = next;
       turns.push(turn);

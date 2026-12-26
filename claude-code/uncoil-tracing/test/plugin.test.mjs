@@ -631,6 +631,28 @@ test("background work is sent with the strictest setting between its start and i
   }
 });
 
+test("a notice without the tool call that started the work is matched by its subagent, or else its text stays hidden", async () => {
+  // Claude Code leaves the tool call out when a subagent went on after work of its own. The task id is then the subagent's.
+  const byTask = "<task-id>a1</task-id>\n";
+  for (const [starts, link, shown] of [["full", byTask, "all"], ["redacted", byTask, "hidden"], ["off", byTask, "none"], ["full", "", "hidden"], ["redacted", "", "hidden"], ["off", "", "none"], ["redacted", "<tool-use-id>elsewhere</tool-use-id>\n", "hidden"]]) {
+    const disk = sessionOnDisk();
+    const use = (content) => Object.assign(disk.config, { enabled: content !== "off", content: content === "off" ? "full" : content });
+    const lines = [asks(0, "p1", "Go"), says(1, "m1", usage(1, 1), [uses("t1", "Agent", {})]), { ...returns(2, "t1", "started"), toolUseResult: { agentId: "a1" } }, says(3, "m2", usage(10, 1), [{ type: "text", text: "Started" }])];
+    disk.main(lines);
+    await (use(starts), disk.stop());
+    lines.push(asks(10, "p2", "Else"), says(11, "m3", usage(100, 1), [{ type: "text", text: "Ok" }]));
+    disk.main(lines);
+    await (use("full"), disk.stop());
+    lines.push(asks(20, "n1", `<task-notification>\n${link}<result>RESULT</result>`, { origin: { kind: "task-notification" } }), says(21, "m4", usage(10000, 1), [{ type: "text", text: "RESULT" }]));
+    disk.main(lines);
+    await disk.stop();
+    const name = `${starts} ${link}`;
+    assert.equal(disk.input() >= 10000, shown !== "none", name);
+    assert.equal(JSON.stringify(disk.sent).includes("RESULT"), shown === "all", name);
+    if (starts === "full" && link === byTask) assert.equal(disk.sent.find((span) => span.inputTokens === 10000).runId, disk.sent.find((span) => span.inputTokens === 1).runId, "it belongs to the run that started it");
+  }
+});
+
 test("work Claude was sent back to and that was interrupted follows the setting of the prompt it belongs to", async () => {
   for (const [enabled, tokens] of [[true, 1111], [false, 1000]]) {
     const disk = sessionOnDisk();

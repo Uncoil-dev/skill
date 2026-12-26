@@ -74,14 +74,19 @@ function turnContent(turns, file, now) {
   const known = readContent(file);
   const contentFor = contentOf(file, now);
   const own = (turn) => contentFor(turn.id, turn.promptId);
+  const isKnown = (turn) => known.has(turn.id) || known.has(turn.promptId);
   return (turn, item) => {
     const starter = turn.follows ?? turn;
     const counted = [own(starter), own(turn)];
+    if (turn.notice === "unmatched") {
+      // Which turn started the work is not known, so its text stays hidden, and nothing is sent when tracing was off before.
+      counted.push("redacted", ...turns.slice(0, turns.indexOf(turn)).filter(isKnown).map(own));
+    }
     if (item || turn.notice) {
       const end = item ? ((item.call ?? item.tool).endedAt ?? Infinity) : turn.startedAt;
       for (const other of turns.slice(turns.indexOf(starter) + 1)) {
         const meanwhile = (other.startedAt ?? 0) <= end || (item && other.notice && other.follows === starter);
-        if (meanwhile && (known.has(other.id) || known.has(other.promptId))) counted.push(own(other));
+        if (meanwhile && isKnown(other)) counted.push(own(other));
       }
     }
     return STRICTEST.find((content) => counted.includes(content));
