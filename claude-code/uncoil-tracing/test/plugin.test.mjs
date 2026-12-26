@@ -563,7 +563,7 @@ test("the hook does not wait for work that starts only after it, and that work i
   older.main(lines);
   setTimeout(() => older.main([...lines, says(3, "m2", usage(2000, 10), [{ type: "text", text: "later" }])]), 120);
   await older.stop("s1", { last_assistant_message: "later" });
-  assert.equal(older.input(), 2000, "a turn no hook ran for is not sent");
+  assert.equal(older.input(), 0, "a turn no hook ran for is not sent, nor is work that follows from it");
   const tool = sessionOnDisk();
   tool.main([asks(0, "p1"), says(1, "m1", usage(1000, 10), [uses("t1", "StructuredOutput")]), returns(2, "t1")]);
   assert.ok((await timed(tool, {})) < 1000, "a run that ends on a tool names no reply");
@@ -606,6 +606,30 @@ const summary = (second, id, tokens, { agentId, came = {} } = {}) => {
     line("came", "request", { type: "attachment", timestamp: at(second + 2), attachment: { type: "model_call", source: "compact", came: { isAborted: false, isAnswered: true, stop_reason: "end_turn", usage: tokens, ...came } } }),
   ];
 };
+
+test("background work is sent with the strictest setting between its start and its notice", async () => {
+  // The settings while the work starts, for a turn typed meanwhile, and for the notice that the work has ended.
+  for (const [starts, meanwhile, ends, shown] of [["full", "full", "full", "all"], ["off", "full", "full", "none"], ["redacted", "full", "full", "hidden"], [undefined, "full", "full", "none"], ["full", "off", "full", "none"], ["full", "redacted", "full", "hidden"], ["full", "full", "off", "none"]]) {
+    const disk = sessionOnDisk();
+    const use = (content) => Object.assign(disk.config, { enabled: content !== "off", content: content === "off" ? "full" : content });
+    const lines = [asks(0, "p1", "Go"), says(1, "m1", usage(1, 1), [uses("t1", "Agent", {})]), returns(2, "t1", "started"), says(3, "m2", usage(10, 1), [{ type: "text", text: "Started" }])];
+    disk.main(lines);
+    if (starts) await (use(starts), disk.stop());
+    lines.push(asks(10, "p2", "Else"), says(11, "m3", usage(100, 1), [{ type: "text", text: "Ok" }]));
+    disk.main(lines);
+    await (use(meanwhile), disk.stop());
+    disk.agent("a1", { toolUseId: "t1", finished: true }, [asks(2, "ap1", "Look"), says(15, "am1", usage(1000, 1), [{ type: "text", text: "RESULT" }])]);
+    lines.push(asks(20, "n1", "<task-notification>\n<tool-use-id>t1</tool-use-id>\n<result>RESULT</result>", { origin: { kind: "task-notification" } }), says(21, "m4", usage(10000, 1), [{ type: "text", text: "RESULT" }]));
+    disk.main(lines);
+    await (use(ends), disk.stop());
+    lines.push(asks(30, "p3", "Last"), says(31, "m5", usage(100000, 1), [{ type: "text", text: "Ok" }]));
+    disk.main(lines);
+    await (use("full"), disk.stop());
+    const name = `${starts} ${meanwhile} ${ends}`;
+    assert.equal(Math.floor(disk.input() / 1000) % 100, shown === "none" ? 0 : 11, name);
+    assert.equal(JSON.stringify(disk.sent).includes("RESULT"), shown === "all", name);
+  }
+});
 
 test("work Claude was sent back to and that was interrupted follows the setting of the prompt it belongs to", async () => {
   for (const [enabled, tokens] of [[true, 1111], [false, 1000]]) {

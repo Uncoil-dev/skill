@@ -24,7 +24,7 @@ export function rememberContent(file, turnId, content) {
   }
 }
 
-const STRICTEST = ["off", "redacted", "full"];
+export const STRICTEST = ["off", "redacted", "full"];
 
 /** What is remembered per turn. When a setting changed during a turn, the strictest one counts. */
 export function readContent(file) {

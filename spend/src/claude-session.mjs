@@ -203,6 +203,7 @@ export function parseTranscript(text, agents = []) {
         const toolId = /<tool-use-id>([^<]+)</.exec(prompt)?.[1];
         const starter = turns.find((t) => t.tools.some((tool) => tool.id === toolId)) ?? turn;
         next.follows = starter.follows ?? starter;
+        next.notice = true;
       }
       turn = next;
       turns.push(turn);

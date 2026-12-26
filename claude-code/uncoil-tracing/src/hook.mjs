@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadConfig } from "./config.mjs";
-import { contentOf, madeWith, readContent, rememberContent } from "./content.mjs";
+import { STRICTEST, contentOf, madeWith, readContent, rememberContent } from "./content.mjs";
 import { parseTranscript, readAgents } from "./parse.mjs";
 import { agentCallSpans, agentToolSpans, id, postSpan, turnSpans } from "./send.mjs";
 
@@ -65,6 +65,29 @@ function stoppedTurn(turns, handled, reply) {
   return call && !handled.has(before.id) && (!reply || isNamed(call, reply)) ? before : last;
 }
 
+/**
+ * The setting to send a turn with, or a subagent's step when `item` is given: the strictest of its own turn and the turn
+ * that started its run. Background work can end under another setting than it began with, and its notice repeats the result.
+ * So for those the turns made meanwhile count too, and for a step also the notice that came after it.
+ */
+function turnContent(turns, file, now) {
+  const known = readContent(file);
+  const contentFor = contentOf(file, now);
+  const own = (turn) => contentFor(turn.id, turn.promptId);
+  return (turn, item) => {
+    const starter = turn.follows ?? turn;
+    const counted = [own(starter), own(turn)];
+    if (item || turn.notice) {
+      const end = item ? ((item.call ?? item.tool).endedAt ?? Infinity) : turn.startedAt;
+      for (const other of turns.slice(turns.indexOf(starter) + 1)) {
+        const meanwhile = (other.startedAt ?? 0) <= end || (item && other.notice && other.follows === starter);
+        if (meanwhile && (known.has(other.id) || known.has(other.promptId))) counted.push(own(other));
+      }
+    }
+    return STRICTEST.find((content) => counted.includes(content));
+  };
+}
+
 /** Sends every finished turn that has not been sent yet. Never throws. */
 export async function run(input, config = loadConfig(), deps = {}) {
   const log = (...args) => config.debug && console.error("[uncoil-claude-code]", ...args);
@@ -117,15 +140,15 @@ export async function run(input, config = loadConfig(), deps = {}) {
   if (state.pausedUntil > now()) return log("waiting after a rate limit or a lost connection; sending after a later turn");
   state.pausedUntil = 0;
 
-  const content = contentOf(contentFile, config.content);
-  const settings = (turn) => ({ ...config, content: content(turn.id, turn.promptId) });
+  const content = turnContent(session.turns, contentFile, config.content);
+  const ready = (item) => item.complete && item.turn.done;
   const pending = [
-    ...session.turns.filter((turn) => turn.done).map((turn) => ({ id: turn.id, content: content(turn.id, turn.promptId), spans: () => turnSpans(session, turn, settings(turn)) })),
-    ...session.agentCalls.filter((item) => item.complete && item.turn.done).map((item) => ({ id: item.id, content: content(item.turn.id, item.turn.promptId), spans: () => agentCallSpans(session, item, settings(item.turn)) })),
-    ...session.agentTools.filter((item) => item.complete && item.turn.done).map((item) => ({ id: item.id, content: content(item.turn.id, item.turn.promptId), spans: () => agentToolSpans(session, item, settings(item.turn)) })),
+    ...session.turns.filter((turn) => turn.done).map((turn) => ({ id: turn.id, content: content(turn), spans: (settings) => turnSpans(session, turn, settings) })),
+    ...session.agentCalls.filter(ready).map((item) => ({ id: item.id, content: content(item.turn, item), spans: (settings) => agentCallSpans(session, item, settings) })),
+    ...session.agentTools.filter(ready).map((item) => ({ id: item.id, content: content(item.turn, item), spans: (settings) => agentToolSpans(session, item, settings) })),
   ]
     .filter((item) => !state.turns.has(item.id) && item.content !== "off")
-    .map((item) => ({ id: item.id, spans: item.spans() }));
+    .map((item) => ({ id: item.id, spans: item.spans({ ...config, content: item.content }) }));
 
   const queue = pending.flatMap((item) => item.spans).filter((span) => !state.spans.has(span.spanId));
   // Spans that got no answer before go last, so a few that Uncoil cannot store never hold up the rest.

@@ -65,7 +65,7 @@ With newer models Codex runs its commands from a script, so a trace shows one `e
 
 ## When a turn is sent
 
-Codex marks a turn as finished only after its `Stop` hooks have run. The hook therefore starts a short background process and returns right away. That process waits for the end mark, sends the turn and stops. If Codex is stopped before it writes the mark, or another `Stop` hook works for longer, the process ends after two minutes without a new line in the session file, and the turn is sent after the next one in the same session.
+Codex marks a turn as finished only after its `Stop` hooks have run. The hook therefore starts a short background process and returns right away. That process waits for the end mark, sends the turn and stops. It waits up to ten minutes, because another `Stop` hook can still be working. If the mark does not come, the turn is sent after the next one in the same session.
 
 A turn that fails or that you interrupt is sent after the next turn in the same session. Codex runs no `Stop` hook for it, so if it is the last one it stays unsent. A manual `/compact` is not sent and its tokens are not counted, because no hook tells the plugin whether tracing was on.
 

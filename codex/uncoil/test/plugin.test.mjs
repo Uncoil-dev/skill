@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
-import test from "node:test";
+import test, { mock } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import http from "node:http";
@@ -551,18 +551,29 @@ test("a turn without a hook of its own is never sent", () => {
   assert.equal(contentOf(file, "full")("a"), "redacted", "a turn that went on after a switch stays hidden");
 });
 
-test("the background process stops soon after the transcript goes quiet, not while Codex still writes", async () => {
+test("the background process waits through a long silence, because another Stop hook can work for minutes before the end mark", async () => {
   const path = join(mkdtempSync(join(tmpdir(), "uncoil-")), "s.jsonl");
   writeFileSync(path, event("task_started", { turn_id: "t" }));
-  const started = performance.now();
-  assert.equal(await waitForEnd({ transcript_path: path, turn_id: "t" }, 60_000, 300), false);
-  assert.ok(performance.now() - started < 3000);
-  const writing = setInterval(() => appendFileSync(path, event("agent_message", { message: "more" })), 100);
-  setTimeout(() => {
-    clearInterval(writing);
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const now = performance.now;
+  let clock = 0;
+  performance.now = () => clock;
+  try {
+    const waiting = waitForEnd({ transcript_path: path, turn_id: "t" });
+    const pass = async (seconds) => {
+      for (const until = clock + seconds * 1000; clock < until; clock += 1000) {
+        await new Promise((resolve) => setImmediate(resolve));
+        mock.timers.tick(1000);
+      }
+    };
+    await pass(9 * 60);
     appendFileSync(path, event("task_complete", { turn_id: "t" }));
-  }, 1500);
-  assert.equal(await waitForEnd({ transcript_path: path, turn_id: "t" }, 60_000, 700), true);
+    await pass(5);
+    assert.equal(await waiting, true);
+  } finally {
+    performance.now = now;
+    mock.timers.reset();
+  }
 });
 
 test("without a key a turn is remembered as hidden, and nothing is written for people who never had one", () => {
