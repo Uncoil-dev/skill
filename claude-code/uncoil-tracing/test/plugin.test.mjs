@@ -631,6 +631,54 @@ test("background work is sent with the strictest setting between its start and i
   }
 });
 
+test("a notice without the tool call that started the work is matched by its subagent, or else its text stays hidden", async () => {
+  // Claude Code leaves the tool call out when a subagent went on after work of its own. The task id is then the subagent's.
+  const byTask = "<task-id>a1</task-id>\n";
+  for (const [starts, link, shown] of [["full", byTask, "all"], ["redacted", byTask, "hidden"], ["off", byTask, "none"], ["full", "", "hidden"], ["redacted", "", "hidden"], ["off", "", "none"], ["redacted", "<tool-use-id>elsewhere</tool-use-id>\n", "hidden"]]) {
+    const disk = sessionOnDisk();
+    const use = (content) => Object.assign(disk.config, { enabled: content !== "off", content: content === "off" ? "full" : content });
+    const lines = [asks(0, "p1", "Go"), says(1, "m1", usage(1, 1), [uses("t1", "Agent", {})]), { ...returns(2, "t1", "started"), toolUseResult: { agentId: "a1" } }, says(3, "m2", usage(10, 1), [{ type: "text", text: "Started" }])];
+    disk.main(lines);
+    await (use(starts), disk.stop());
+    lines.push(asks(10, "p2", "Else"), says(11, "m3", usage(100, 1), [{ type: "text", text: "Ok" }]));
+    disk.main(lines);
+    await (use("full"), disk.stop());
+    lines.push(asks(20, "n1", `<task-notification>\n${link}<result>RESULT</result>`, { origin: { kind: "task-notification" } }), says(21, "m4", usage(10000, 1), [{ type: "text", text: "RESULT" }]));
+    disk.main(lines);
+    await disk.stop();
+    const name = `${starts} ${link}`;
+    assert.equal(disk.input() >= 10000, shown !== "none", name);
+    assert.equal(JSON.stringify(disk.sent).includes("RESULT"), shown === "all", name);
+    if (starts === "full" && link === byTask) assert.equal(disk.sent.find((span) => span.inputTokens === 10000).runId, disk.sent.find((span) => span.inputTokens === 1).runId, "it belongs to the run that started it");
+  }
+});
+
+test("a notice's own words name no tool call, unknown turns count as off, and a reply that goes on after it shows no more", async () => {
+  const byTask = "<task-id>a1</task-id>\n";
+  const other = "<task-id>zz</task-id>\n";
+  const full = "<tool-use-id>t2</tool-use-id> ";
+  // The settings while the work starts and for a turn typed meanwhile, how the notice names the work, and what its result starts with.
+  for (const [starts, meanwhile, link, words, shown] of [["redacted", "full", byTask, full, "hidden"], ["redacted", "full", other, "", "hidden"], ["redacted", "full", byTask, "", "hidden"], ["full", "off", byTask, "", "none"], [undefined, "full", other, "", "none"], ["full", "full", byTask, full, "all"]]) {
+    const disk = sessionOnDisk();
+    const use = (content) => Object.assign(disk.config, { enabled: content !== "off", content: content === "off" ? "full" : content });
+    const lines = [asks(0, "p1", "Go"), says(1, "m1", usage(1, 1), [uses("t1", "Agent", {})]), { ...returns(2, "t1", "started"), toolUseResult: { agentId: "a1" } }, says(3, "m2", usage(10, 1), [{ type: "text", text: "Started" }])];
+    disk.main(lines);
+    if (starts) await (use(starts), disk.stop());
+    lines.push(asks(10, "p2", "Else"), says(11, "m3", usage(100, 1), [uses("t2", "Agent", {})]), returns(12, "t2", "started"), says(13, "m4", usage(100, 1), [{ type: "text", text: "Ok" }]));
+    disk.main(lines);
+    await (use(meanwhile), disk.stop());
+    lines.push(asks(20, "n1", `<task-notification>\n${link}<summary>Done</summary>\n<result>${words}RESULT</result>`, { origin: { kind: "task-notification" } }), says(21, "m5", usage(10000, 1), [{ type: "text", text: "RESULT" }]));
+    disk.main(lines);
+    await (use("full"), disk.stop());
+    lines.push(asks(22, "back", "Stop hook feedback: go on", { isMeta: true }), says(23, "m6", usage(10000, 1), [{ type: "text", text: "RESULT again" }]));
+    disk.main(lines);
+    await disk.stop();
+    const name = `${starts} ${meanwhile} ${link}${words}`;
+    assert.equal(Math.floor(disk.input() / 10000), shown === "none" ? 0 : 2, name);
+    assert.equal(JSON.stringify(disk.sent).includes("RESULT"), shown === "all", name);
+  }
+});
+
 test("work Claude was sent back to and that was interrupted follows the setting of the prompt it belongs to", async () => {
   for (const [enabled, tokens] of [[true, 1111], [false, 1000]]) {
     const disk = sessionOnDisk();

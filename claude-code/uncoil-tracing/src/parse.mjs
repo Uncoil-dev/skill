@@ -200,10 +200,15 @@ export function parseTranscript(text, agents = []) {
       const prompt = textOf(line.message.content);
       const next = { ...newTurn(line.uuid ?? `turn-${turns.length + 1}`, at, prompt), promptId: line.turnPromptId ?? line.promptId };
       if (turn && isNotice(line)) {
-        const toolId = /<tool-use-id>([^<]+)</.exec(prompt)?.[1];
-        const starter = turns.find((t) => t.tools.some((tool) => tool.id === toolId)) ?? turn;
-        next.follows = starter.follows ?? starter;
-        next.notice = true;
+        // The ids come first. What follows can hold the work's own words, which may look like ids too.
+        const head = prompt.split(/<(?:summary|result)>/, 1)[0];
+        const toolId = /<tool-use-id>([^<]+)</.exec(head)?.[1];
+        // A subagent that went on after work of its own is named only by its task id, which is the subagent's id.
+        const taskId = /<task-id>([^<]+)</.exec(head)?.[1];
+        const startedBy = (matches) => turns.find((t) => t.tools.some(matches));
+        const starter = (toolId && startedBy((tool) => tool.id === toolId)) || (taskId && startedBy((tool) => tool.agentId === taskId));
+        next.follows = (starter || turn).follows ?? (starter || turn);
+        next.notice = starter ? "matched" : "unmatched";
       }
       turn = next;
       turns.push(turn);
@@ -211,7 +216,7 @@ export function parseTranscript(text, agents = []) {
     }
     // A stop hook can send Claude back to work after its answer. That answer was already sent, so what follows continues the same run.
     if (turn && line.type === "user" && line.isMeta && hasAnswered(turn)) {
-      turn = { ...newTurn(line.uuid ?? `turn-${turns.length + 1}`, ms(line.timestamp), textOf(line.message?.content)), promptId: line.turnPromptId ?? line.promptId, follows: turn.follows ?? turn };
+      turn = { ...newTurn(line.uuid ?? `turn-${turns.length + 1}`, ms(line.timestamp), textOf(line.message?.content)), promptId: line.turnPromptId ?? line.promptId, follows: turn.follows ?? turn, notice: turn.notice };
       turns.push(turn);
       continue;
     }
