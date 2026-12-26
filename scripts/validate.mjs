@@ -58,6 +58,9 @@ for (const name of ["UserPromptSubmit", "Stop"]) if (!tracingHooks.hooks?.[name]
 if (readFileSync(join(root, "claude-code/uncoil-tracing/src/content.mjs"), "utf8") !== readFileSync(join(root, "codex/uncoil/src/content.mjs"), "utf8")) {
   fail("codex/uncoil/src/content.mjs must be a copy of claude-code/uncoil-tracing/src/content.mjs");
 }
+if (readFileSync(join(root, "claude-code/uncoil-tracing/src/parse.mjs"), "utf8") !== readFileSync(join(root, "spend/src/claude-session.mjs"), "utf8")) {
+  fail("spend/src/claude-session.mjs must be a copy of claude-code/uncoil-tracing/src/parse.mjs");
+}
 
 const antigravity = json(".antigravity-plugin/plugin.json");
 for (const key of ["name", "displayName", "description", "version", "logo", "suggestedPrompts", "author"]) {
