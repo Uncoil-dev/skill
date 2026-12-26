@@ -2,7 +2,7 @@
   "name": "uncoil",
   "displayName": "Uncoil",
   "description": "Trace AI agents with Uncoil, read failed runs and their first bad step, and fix missing or wrong traces.",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "logo": "assets/uncoil-logo.png",
   "suggestedPrompts": [
     "Add Uncoil tracing to this project",

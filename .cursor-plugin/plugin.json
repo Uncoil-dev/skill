@@ -1,7 +1,7 @@
 {
   "name": "uncoil",
   "description": "Skills for adding Uncoil tracing to AI agents, debugging missing or wrong traces, recording feedback and scores, and moving over from another tracing tool.",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "author": { "name": "Uncoil" },
   "homepage": "https://www.uncoil.dev/docs/claude-plugin",
   "repository": "https://github.com/Uncoil-dev/skill",
