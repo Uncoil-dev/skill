@@ -1,7 +1,7 @@
 ---
 name: set-up-ai-quality-tests
 description: >-
-  Set up repeatable quality tests (evals) for an AI agent: find the gaps in current checks, add scores to Uncoil runs, run a dataset against the agent and set a pass bar before changes ship. Use when the user wants evals, quality checks, regression tests for prompts or models, or asks how to know an answer is good.
+  Set up repeatable quality tests for an AI agent: find the gaps in current checks, add scores to Uncoil runs, run a dataset against the agent and set a pass bar before changes ship. Use when the user wants AI quality checks, regression tests for prompts or models, or asks how to know an answer is good.
 ---
 
 # Set up AI quality tests
@@ -50,7 +50,7 @@ const runAgent = traceAgent(async (input: string) => {
   const answer = await answerQuestion(input);
   client.score(currentRunId(), "followed_policy", checkPolicy(answer), { dataType: "boolean" });
   return answer;
-}, { name: "support-agent", environment: "eval", tags: ["eval"] });
+}, { name: "support-agent", environment: "test", tags: ["quality-check"] });
 ```
 
 ```python
@@ -58,7 +58,7 @@ from uncoil import UncoilClient, trace_agent, current_run_id
 
 client = UncoilClient(project_id=os.environ["UNCOIL_PROJECT_ID"])
 
-@trace_agent(client=client, name="support-agent", environment="eval", tags=["eval"])
+@trace_agent(client=client, name="support-agent", environment="test", tags=["quality-check"])
 async def run_agent(text: str):
     answer = await answer_question(text)
     client.score(current_run_id(), "followed_policy", check_policy(answer), data_type="boolean")
@@ -72,7 +72,7 @@ Confirm option names in the feedback page before writing code. Scoring never thr
 Write one script, for example `quality/run.ts` or `quality/run.py`, that:
 
 1. Reads `quality/dataset.jsonl`.
-2. Calls the traced agent for each case, with `environment` set to `eval` and `release` set to the candidate version, so the runs can be filtered apart from production.
+2. Calls the traced agent for each case, with `environment` set to `test` and `release` set to the candidate version, so the runs can be filtered apart from production.
 3. Applies the checks from step 2 and keeps the results in memory.
 4. Prints a table: case id, each score, pass or fail, cost and time.
 5. Exits with code 1 when the bar from step 4 is not met.

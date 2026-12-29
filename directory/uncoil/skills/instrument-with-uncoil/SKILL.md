@@ -57,7 +57,7 @@ Rules:
 ## 5. Verify
 
 1. Run the agent once for real, on a task that uses a tool. Ask first if that could send a message, spend money or change live data.
-2. Run `node_modules/.bin/uncoil doctor` (Python: `uncoil doctor`). It checks the key, region and network and sends one test trace. If a line fails, fix the cause and run it again. If it says the key and project do not match, repeat step 3 in this folder. Ignore a hint to install a model library the project does not use. The test trace is not the user's agent, so a pass is not the finish.
+2. Run `node_modules/.bin/uncoil doctor` (Python: `uncoil doctor`). It checks the key, region and network, sends one test trace and looks for the run you just made. It exits with code 1 until that run has arrived. If a line fails, fix the cause and run it again. If it says the key and project do not match, repeat step 3 in this folder. Ignore a hint to install a model library the project does not use. The test trace alone does not count as the user's agent.
 3. Run `node_modules/.bin/uncoil runs --json` (Python: `uncoil runs --json`). It lists the newest runs of the last 24 hours. Setup is done only when the run you just made is there as one run (check `startedAt`, older runs are listed too) and its `spanCount` covers its model and tool calls.
 
 If the run is missing, split into several runs, or has no tool steps, go back to section 4. If it still does not show after a minute, use the `debug-uncoil-traces` skill.

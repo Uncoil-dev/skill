@@ -47,6 +47,13 @@ const edits = [
   ["set-up-ai-quality-tests", "`evals/run.ts` or `evals/run.py`", "`quality/run.ts` or `quality/run.py`"],
   ["set-up-ai-quality-tests", "`evals/dataset.jsonl`", "`quality/dataset.jsonl`"],
   ["set-up-ai-quality-tests", "`evals/README.md`", "`quality/README.md`"],
+  ["add-quality-checks-to-ci", "regression tests, evals in CI,", "regression tests, AI quality tests in CI,"],
+  ["add-quality-checks-to-ci", /(tags(?:: |=)\[)"eval"\]/g, '$1"quality-check"]'],
+  ["add-quality-checks-to-ci", "filter by the `eval` tag", "filter by the `quality-check` tag"],
+  ["set-up-ai-quality-tests", "repeatable quality tests (evals) for", "repeatable quality tests for"],
+  ["set-up-ai-quality-tests", "the user wants evals, quality checks,", "the user wants AI quality checks,"],
+  ["set-up-ai-quality-tests", /environment(: |=)"eval", tags(: |=)\["eval"\]/g, 'environment$1"test", tags$2["quality-check"]'],
+  ["set-up-ai-quality-tests", "`environment` set to `eval`", "`environment` set to `test`"],
   ["migrate-to-uncoil", "Fetch `https://www.uncoil.dev/docs/switching.md`, `https://www.uncoil.dev/docs/integrations.md` and `https://www.uncoil.dev/docs/api.md` first.", `Names and options are on the \`switching\`, \`integrations\` and \`api\` pages (${docs}).`],
   ["grade-ai-checks", "Read `https://www.uncoil.dev/docs/evaluation.md` if anything below is unclear.", `The \`evaluation\` page (${docs}) explains the terms below.`],
   ["grade-ai-checks", /tell the person to set `UNCOIL_API_KEY` .* in a new project\./, "tell the user to open `/plugin` in Claude Code, choose this plugin, configure its Uncoil project key and start a new session. Then stop."],
@@ -64,8 +71,9 @@ const edits = [
   ["debug-uncoil-traces", /`npx @uncoil\.dev\/sdk (doctor|runs)/g, "`node_modules/.bin/uncoil $1"],
 ];
 // What no text in the copy may hold. The directory reads a package manager's name in a sentence as a command, for example
-// the name followed by a package in backticks, and refuses it when it can't tell what the command does.
-const refused = [/\b(npm|npx|pnpm|yarn|bunx?|pip3?|pipx|uvx?|poetry|brew)\b/i, /\bcurl\b/, /\bfetch\b/i, /uncoil\.dev\/docs\/[\w-]+\.md/, /connect\.md/, /codex\/|opencode\//, /raw\.githubusercontent/];
+// the name followed by a package in backticks, and refuses it when it can't tell what the command does. The word "eval"
+// is a shell command too, and the directory flagged the only two skills that held it as downloading and running code.
+const refused = [/\b(npm|npx|pnpm|yarn|bunx?|pip3?|pipx|uvx?|poetry|brew)\b/i, /\bcurl\b/, /\bfetch\b/i, /uncoil\.dev\/docs\/[\w-]+\.md/, /connect\.md/, /codex\/|opencode\//, /raw\.githubusercontent/, /\bevals?\b/i];
 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(join(out, ".claude-plugin"), { recursive: true });
@@ -93,7 +101,7 @@ plugin.userConfig = {
   uncoil_api_key: {
     type: "string",
     title: "Uncoil project key",
-    description: "Lets Claude read runs from your Uncoil project and save grades you ask for. It is sent only to www.uncoil.dev. Leave empty to use the skills and docs only.",
+    description: "Lets Claude read runs from your Uncoil project and save grades you ask for. It is sent only to eu.cloud.uncoil.dev. Leave empty to use the skills and docs only.",
     sensitive: true,
   },
 };
@@ -103,10 +111,10 @@ cpSync(join(root, "assets/uncoil-logo.png"), join(out, ".claude-plugin/icon.png"
 
 const mcp = {
   mcpServers: {
-    "uncoil-docs": { type: "http", url: "https://www.uncoil.dev/api/docs/mcp" },
+    "uncoil-docs": { type: "http", url: "https://eu.cloud.uncoil.dev/api/docs/mcp" },
     "uncoil-traces": {
       type: "http",
-      url: "https://www.uncoil.dev/api/mcp",
+      url: "https://eu.cloud.uncoil.dev/api/mcp",
       headers: { Authorization: "Bearer ${user_config.uncoil_api_key}" },
     },
   },
