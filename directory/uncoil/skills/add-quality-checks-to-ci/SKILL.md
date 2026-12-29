@@ -1,7 +1,7 @@
 ---
 name: add-quality-checks-to-ci
 description: >-
-  Add AI quality checks to continuous integration: run the agent on a fixed set of cases on every pull request, score each answer, send the runs to Uncoil, and fail the build when quality drops. Use when the user wants regression tests, evals in CI, or a quality gate for prompt or model changes.
+  Add AI quality checks to continuous integration: run the agent on a fixed set of cases on every pull request, score each answer, send the runs to Uncoil, and fail the build when quality drops. Use when the user wants regression tests, AI quality tests in CI, or a quality gate for prompt or model changes.
 ---
 
 # Add quality checks to CI
@@ -40,19 +40,19 @@ For each case:
 
 At the end, call the SDK flush or shutdown method so nothing is lost when the process exits (check `typescript.md` / `python.md` for its name), print a table of failed cases, and `process.exit(1)` / `sys.exit(1)` if the pass rate is under the threshold.
 
-Create the client with `environment: "ci"`, `release` set to the commit SHA and `tags: ["eval"]`.
+Create the client with `environment: "ci"`, `release` set to the commit SHA and `tags: ["quality-check"]`.
 
 ```ts
 const client = new UncoilClient({
   projectId: process.env.UNCOIL_PROJECT_ID,
   environment: "ci",
   release: process.env.GITHUB_SHA,
-  tags: ["eval"],
+  tags: ["quality-check"],
 });
 ```
 
 ```python
-client = UncoilClient(project_id=os.environ["UNCOIL_PROJECT_ID"], environment="ci", release=os.environ.get("GITHUB_SHA"), tags=["eval"])
+client = UncoilClient(project_id=os.environ["UNCOIL_PROJECT_ID"], environment="ci", release=os.environ.get("GITHUB_SHA"), tags=["quality-check"])
 ```
 
 Confirm constructor option names in the SDK docs before writing code.
@@ -94,7 +94,7 @@ Rules:
 
 1. Run the script locally with the agent unchanged and confirm it passes.
 2. Break something on purpose (empty the system prompt) and confirm the script exits with an error and names the failed cases.
-3. Open the traces in the dashboard, filter by the `eval` tag or `ci` environment, and confirm runs and scores arrived.
+3. Open the traces in the dashboard, filter by the `quality-check` tag or `ci` environment, and confirm runs and scores arrived.
 4. Tell the user how to see trends: open the project's scores view and filter by release.
 
 ## Report

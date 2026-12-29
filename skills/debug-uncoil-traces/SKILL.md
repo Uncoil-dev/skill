@@ -17,7 +17,7 @@ Start with facts, not guesses. Work through the checks in order and stop at the 
 
 ## 1. Run the doctor
 
-`npx @uncoil.dev/sdk doctor` (Python: `uncoil-doctor`). Add `--no-send` to skip the test trace. It checks the key, region, host and network, and names the project the key belongs to. Exit code 1 means a check failed; fix that before anything else. Run it from the folder where the agent runs, because each folder has its own key.
+`npx @uncoil.dev/sdk doctor` (Python: `uncoil-doctor`). Add `--no-send` to skip the test trace. It checks the key, region, host and network, and names the project the key belongs to. Exit code 1 means that a check failed, or that no run from the user's own agent arrived in the last hour. The output says which. Fix a failed check before anything else. Run it from the folder where the agent runs, because each folder has its own key.
 
 ## 2. Match the symptom
 
