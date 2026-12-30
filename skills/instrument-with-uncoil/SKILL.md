@@ -17,6 +17,13 @@ Work in this order. Stop and tell the user if a step fails.
 
 Find the language (TypeScript/JavaScript or Python), the package manager, and the model SDK or framework in use: `openai`, `@anthropic-ai/sdk`, Vercel AI SDK, LangChain/LangGraph, or none. Find the single place where one agent run starts (request handler, queue worker, `main`). Tell the user what you found in one line.
 
+Before you change any file, check that this machine can reach Uncoil (`us.cloud.uncoil.dev` for a US project):
+
+- TypeScript/JavaScript: `node -e "fetch('https://eu.cloud.uncoil.dev').then(r=>console.log('reached',r.status),e=>console.log('failed',e.cause?.code||e.message))"`. If it fails and `HTTPS_PROXY` is set, try once more with `NODE_USE_ENV_PROXY=1` (Node 22.21 or later). If that works, set it for every Uncoil command and tell the user the app needs it on this network.
+- Python: `curl -sSI https://eu.cloud.uncoil.dev` (`curl.exe` in PowerShell).
+
+Any answer from the site is fine, also a redirect. No answer, or a proxy that refuses, means the network or sandbox blocks the host. Tell the user at once which host has to be allowed, before you edit anything, and do not look for a way around the block. Still do sections 2 and 4, skip 3 and 5, and say that setup is not finished. End with the exact commands to run on their own machine: install, sign in, run the agent, `doctor`, `runs`.
+
 Fetch the current guide before writing code: `https://www.uncoil.dev/docs/typescript.md` or `https://www.uncoil.dev/docs/python.md`, and `https://www.uncoil.dev/docs/provider-integrations.md`.
 
 ## 2. Install
@@ -55,6 +62,8 @@ Rules:
 - Use either provider wrappers or framework callbacks for a given model call, never both.
 - Cost needs the model name and token counts. Uncoil prices well-known models at public list prices. For another model or the user's own rates, they add a price under Model Definitions in the project's settings. Never guess a price.
 - Set `UNCOIL_CAPTURE_CONTENT=false` where the agent runs to leave out all message and tool text. For single steps, `captureInput: false` works on the wrappers and framework tracers, and in Python `capture_input=False` works on `observe`. A TypeScript `span` has no such option: leave the sensitive value out of what you pass it.
+- A run counts as failed only when an error leaves the traced function. If that function catches its own errors and returns something like `{ status: "failed" }`, move the body of its `try` into a function of its own, trace that one, and call it inside the `try`. If the body also returns a failure without an error, throw there and let the `catch` return it.
+- Set token counts only from the reply. If it has none, leave them out.
 - Do not add tracing twice, and do not change unrelated code.
 
 ## 5. Verify
