@@ -1,6 +1,6 @@
 # Uncoil for coding agents
 
-Skills and plugins for [Uncoil](https://www.uncoil.dev), the observability platform for AI agents.
+Skills and plugins for [Uncoil](https://www.uncoil.dev), which shows the step where an AI agent failed and what the run cost.
 
 | Tool | What you get | Folder |
 | --- | --- | --- |
@@ -19,11 +19,9 @@ Tell your agent:
 
 It runs the browser sign-in (you click Connect once), saves the key to `~/.uncoil/.env`, which every plugin here reads, and turns on tracing for itself.
 
-## Skills for Claude Code and other agents
+## Skills
 
 Skills teach Claude Code (and other agents that read the Agent Skills format) how to work with Uncoil.
-
-## Skills
 
 | Skill | What it does |
 | --- | --- |
@@ -143,7 +141,7 @@ Ask in plain words. Claude picks the right skill:
 
 ## Keys and data
 
-Skills never ask you to paste an API key into chat. Sign in with `npx @uncoil.dev/sdk login`, which saves the key to `.env.local` for the folder. Keep that file out of git.
+Skills never ask you to paste an API key into chat. Sign in with `npx "@uncoil.dev/sdk" login`, which saves the key to `.env.local` for the folder. Keep that file out of git.
 
 ## Contribute
 
