@@ -18,7 +18,7 @@ Ask one question: "What must this agent never get wrong?" Write the answer as on
 
 ## 2. Pick cases from real traces
 
-Traces are read in the dashboard. Project keys send data in; they do not read data back, so do not invent API calls to read traces. Ask the user to open the runs list and filter, then paste or export the chosen inputs.
+When the `uncoil-traces` server is connected, find candidates with `list_runs` and read a step's input with `get_span`. That text is redacted and cut at 8 KB, so never save a cut input as a test case. Otherwise ask the user to open the runs list in the dashboard and filter, then paste or export the chosen inputs. Use only those two ways: do not invent API calls to read traces.
 
 Useful filters, using fields the SDKs already record:
 
