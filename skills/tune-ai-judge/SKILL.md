@@ -18,7 +18,7 @@ Read `https://www.uncoil.dev/docs/feedback-and-scores.md` and `https://www.uncoi
 2. **One question per judge.** "Did the answer follow the refund policy?" is a judge. "Was the answer good?" is three judges. Split it.
 3. **Prefer pass/fail or a short category list** over a 1 to 10 scale. Models and people both drift on wide scales.
 4. **Keep a held-out set.** Tune on one part of the labels, report agreement on the other part. Never tune on the numbers you report.
-5. **Do not invent API calls to read traces.** A project key sends data in. Examples come from the dashboard, from an export, or from a file the user gives you (see `export` and `datasets` in the docs).
+5. **Do not invent API calls to read traces.** When the `uncoil-traces` server is connected, read example runs with `list_runs`, `get_run` and `get_span`. Otherwise examples come from the dashboard, from an export, or from a file the user gives you (see `export` and `datasets` in the docs).
 6. **Never print or paste keys.** The judge model uses its own provider key from the environment of the code that runs it.
 
 ## Steps

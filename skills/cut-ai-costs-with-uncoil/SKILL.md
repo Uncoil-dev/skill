@@ -20,7 +20,7 @@ Uncoil prices well-known models at public list prices and never guesses the othe
 
 ## 2. Get the numbers
 
-Traces are read in the dashboard, not through project keys. Ask the user to open the cost view and the trace viewer for a representative period and share, per model and per step name:
+Totals per model and per step name are in the dashboard. When the `uncoil-traces` server is connected, you can read single runs with `get_run`, but do not add up a few runs and call it the total. Ask the user to open the cost view and the trace viewer for a representative period and share, per model and per step name:
 
 - total cost and number of calls
 - input and output tokens

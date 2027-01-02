@@ -50,7 +50,7 @@ Useful pages: `quickstart`, `typescript`, `python`, `provider-integrations`, `tr
 
 ## Reading traces
 
-Today the trace viewer in the dashboard (`https://eu.cloud.uncoil.dev/dashboard`) is where traces are read. Project keys send data in; they do not read data back. When the user needs to inspect a run, tell them which dashboard view to open and what to look for, using [trace-anatomy](https://www.uncoil.dev/docs/trace-anatomy). Do not invent API calls for reading traces.
+Today the trace viewer in the dashboard (`https://eu.cloud.uncoil.dev/dashboard`) is where people read traces. You can read runs too: with the `uncoil-traces` server, or from the terminal with `npx @uncoil.dev/sdk runs --failed` and `npx @uncoil.dev/sdk report <run id>` in the folder whose `.env.local` holds the key (see `debug-failed-run`). To send the user to a run, tell them which dashboard view to open and what to look for, using [trace-anatomy](https://www.uncoil.dev/docs/trace-anatomy). Do not invent API calls for reading traces.
 
 ## Feedback
 

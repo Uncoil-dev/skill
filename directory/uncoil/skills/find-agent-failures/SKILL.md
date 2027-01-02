@@ -15,7 +15,7 @@ Take field names from the `trace-anatomy` page (with `read_doc` from the `uncoil
 1. **Define "failure" with the user before counting.** Hard failures are visible in the data. Soft failures need a quality signal. Say which one each number covers.
 2. **Group by cause, not by message text.** Two different error messages can have one cause; one message can hide two.
 3. **Rank by impact.** Count failed runs and add the cost of those runs. A rare failure that burns a lot of money can outrank a common cheap one.
-4. **Do not invent API calls to read traces.** A project key sends data in; it does not read it back. Work from the dashboard, an export, or a file the user gives you (see `export` and `health-report` in the docs). If you need rows and have none, ask the user for a file.
+4. **Do not invent API calls to read traces.** When the `uncoil-traces` server is connected, list failures with `find_failed_runs` or `list_runs` and read them with `get_run`. For counts over a longer period, work from the dashboard, an export, or a file the user gives you (see `export` and `health-report` in the docs).
 5. **Never paste keys, and keep prompts out of reports** unless the user asks. Use run ids and short quotes.
 
 ## Steps
